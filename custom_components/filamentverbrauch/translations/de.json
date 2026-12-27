@@ -1,0 +1,31 @@
+{
+  "config": {
+    "abort": {
+      "kein_prusalink": "Es ist kein Drucker über PrusaLink eingerichtet. Richte zuerst die Integration PrusaLink ein, danach diese hier.",
+      "reconfigure_successful": "Gespeichert.",
+      "single_instance_allowed": "Filamentverbrauch ist bereits eingerichtet."
+    },
+    "step": {
+      "reconfigure": {
+        "title": "Filamentverbrauch ändern",
+        "description": "Der Port muss mit „Metrics Port“ am Drucker übereinstimmen.",
+        "data": {
+          "drucker": "Drucker",
+          "port": "Port für die Slot-Meldungen"
+        }
+      },
+      "user": {
+        "title": "Filamentverbrauch einrichten",
+        "description": "Adresse und Passwort des Druckers kommen aus der Integration PrusaLink. Damit der echte MMU-Slot ankommt, stellst du danach am Drucker unter Einstellungen → Netzwerk → „Metrics & Log“ die IP-Adresse von Home Assistant ein. Wie das geht, steht in der Anleitung der Integration.",
+        "data": {
+          "drucker": "Drucker",
+          "port": "Port für die Slot-Meldungen"
+        },
+        "data_description": {
+          "drucker": "Drucker, der in Home Assistant über PrusaLink eingerichtet ist.",
+          "port": "Muss mit „Metrics Port“ am Drucker übereinstimmen. Vorgabe am Drucker ist 8514."
+        }
+      }
+    }
+  }
+}

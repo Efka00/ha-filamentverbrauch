@@ -1,0 +1,151 @@
+# Filamentverbrauch
+
+Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden.
+
+> **Stand:** Version 0.1.0. Geprüft in Home Assistant 2026.12 mit einem nachgebauten Drucker und echten Dateien aus OrcaSlicer und PrusaSlicer, am echten Drucker noch nicht. Die Oberfläche ist nur auf Deutsch.
+
+---
+
+## Inhalt
+
+- [Was die Integration kann](#was-die-integration-kann)
+- [Voraussetzungen](#voraussetzungen)
+- [Installation](#installation)
+- [Einrichtung](#einrichtung)
+- [Entities](#entities)
+- [So wird gerechnet](#so-wird-gerechnet)
+- [Bekannte Grenzen](#bekannte-grenzen)
+- [Entwicklung](#entwicklung)
+- [Versionen](#versionen)
+
+---
+
+## Was die Integration kann
+
+- **Gramm je Druck:** steht in jeder Druckdatei. Home Assistant liest die Datei während des Drucks einmal vom Drucker, `.gcode` (OrcaSlicer, PrusaSlicer) und `.bgcode` (PrusaSlicer).
+- **Echter Slot:** Wählst du beim Druckstart am Drucker einen anderen Slot als im Slicer, zählt der Slot, aus dem wirklich gedruckt wurde. Der Drucker meldet das selbst.
+- **Abbrüche** zählen anteilig nach Fortschritt. Wer schon beim Heizen abbricht, hat nichts verbraucht.
+- **Jeder Druck zählt einmal**, auch wenn dieselbe Datei mehrmals gedruckt wird oder der Drucker einen alten Auftrag kurz noch einmal meldet.
+- **Nur lesend:** Die Integration ändert nichts am Drucker und steuert ihn nicht.
+
+---
+
+## Voraussetzungen
+
+- Home Assistant mit Marketplace (ab 2026.11) oder HACS.
+- Prusa-Drucker mit Buddy-Firmware (z. B. MK4S), in Home Assistant über die Integration **PrusaLink** eingerichtet. Adresse und Passwort werden von dort übernommen.
+- Für den echten Slot: MMU3 und eine Firmware mit dem Menü „Metrics & Log“ (nachgelesen im Quelltext von 8.0.0).
+
+---
+
+## Installation
+
+1. In Home Assistant den **Marketplace** öffnen (Einstellungen → Marketplace; bei älteren Versionen HACS).
+2. Dieses Repository als benutzerdefiniertes Repository hinzufügen: `https://github.com/Efka00/ha-filamentverbrauch`, Kategorie **Integration**.
+3. „Filamentverbrauch“ installieren und Home Assistant neu starten.
+4. *Einstellungen → Geräte & Dienste → Integration hinzufügen → Filamentverbrauch*, Drucker wählen, Port auf 8514 lassen.
+
+---
+
+## Einrichtung
+
+Ohne die nächsten beiden Schritte funktioniert die Integration auch, nimmt dann aber den Slot aus der Druckdatei.
+
+### Am Drucker: Meldungen einschalten
+
+*Einstellungen → Netzwerk → Metrics & Log*:
+
+| Eintrag | Wert |
+|---|---|
+| Host | IP-Adresse von Home Assistant |
+| Metrics Port | 8514 (wie in der Integration) |
+| Kennzahlen aktivieren | ein |
+
+Der Drucker schickt jetzt laufend Messwerte an Home Assistant. Der Sensor **Slot-Meldung** wechselt nach ein paar Sekunden von „keine“ auf „ohne Slots“.
+
+### Im Slicer: eine Zeile im Start-G-Code
+
+Die Slot-Wechsel der MMU sind in der Firmware ab Werk ausgeschaltet, und zwar nach jedem Einschalten wieder. Diese Zeile schaltet sie beim Druckstart ein. Sie gehört als **erste Zeile** in den Start-G-Code des Druckers, genau so und ohne Kommentar dahinter:
+
+```gcode
+M331 mmu_comm
+```
+
+In OrcaSlicer: Druckerprofil → **Maschinen G-Code** → **Maschinen Start G-Code**. Danach neu slicen. Beim nächsten Druck steht **Slot-Meldung** auf „aktiv“.
+
+Dateien ohne diese Zeile gehen auch. Der Slot kommt dann an, solange der Drucker seit einer Datei mit der Zeile nicht aus war.
+
+---
+
+## Entities
+
+Alle am Gerät „Filamentverbrauch“.
+
+| Entity | Bedeutung |
+|---|---|
+| **Letzter Druck** | Klartext, z. B. „28,4 g aus Slot 4“. „(laut Datei)“ heißt: Der Drucker hat keinen Slot gemeldet, es gilt der aus dem Slicer. |
+| **Letzte Menge** | Gramm des letzten Drucks als Zahl. |
+| **Aktiver Slot** | Slot, dessen Filament gerade geladen ist, sonst „keiner“. Unbekannt, solange der Drucker keine Slots meldet. |
+| **Slot-Meldung** (Diagnose) | „keine“, „ohne Slots“ oder „aktiv“. Hilft beim Einrichten. |
+| **Druck beendet** (Ereignis) | Nach jedem Druck `fertig` oder `abgebrochen`, für Automationen. |
+
+**Letzter Druck** und **Druck beendet** haben diese Attribute:
+
+| Attribut | Bedeutung |
+|---|---|
+| `datei` | Dateiname |
+| `ergebnis` | `fertig` oder `abgebrochen` (beim Ereignis als `event_type`) |
+| `fortschritt` | Prozent am Ende |
+| `gramm` | Summe, leer = unbekannt |
+| `slots` | Liste mit `slot` und `gramm` |
+| `zuordnung` | `gemeldet` = echter Slot, `datei` = Slot aus dem Slicer, `unklar` = Drucker und Datei passen nicht zusammen |
+| `beginn`, `ende`, `nummer` | Zeiten und Auftragsnummer des Druckers |
+| `verlauf` | Nur am Sensor: die letzten 20 Drucke |
+
+---
+
+## So wird gerechnet
+
+- **Fertiger Druck:** alle Gramm aus der Datei, mit Reinigungsturm.
+- **Abbruch:** Gramm × Anteil. Die Prozente fürs Heizen und Vermessen am Anfang zählen nicht mit.
+- **Einfarbiger Druck:** alles aus dem gemeldeten Slot. Ging es nach einer leeren Rolle mit einem anderen Slot weiter, wird nach Fortschritt geteilt.
+- **Mehrfarbiger Druck mit geänderten Slots:** Die Reihenfolge, in der die Farben in der Datei zum ersten Mal drankommen, wird mit der Reihenfolge der gemeldeten Slots verglichen.
+- **Datei:** Sie wird gleich nach dem Druckstart gelesen, langsam und nur einmal. Kommt sie noch über Prusa Connect herein, wartet die Integration bis zum Ende der Übertragung.
+- **Druckende:** Der Drucker wird alle 15 Sekunden abgefragt. Ein laufender Druck übersteht einen Neustart von Home Assistant.
+
+---
+
+## Bekannte Grenzen
+
+- Gezählt wird, was der Slicer berechnet hat. Der Spülstreifen am Druckanfang fehlt darin, das sind rund 0,2 g je Druck.
+- Bei mehrfarbigen `.bgcode`-Dateien steht die Reihenfolge der Farben nicht am Dateianfang. Waren die Slots getauscht, steht `zuordnung` auf `unklar`; nur untereinander getauschte Slots fallen nicht auf.
+- Steht im Filamentprofil des Slicers keine Dichte, enthält die Datei keine Gramm.
+- Der Drucker schickt die Meldungen unverschlüsselt. Sie sollten im eigenen Netz bleiben.
+- Es geht nur ein Drucker.
+
+---
+
+## Entwicklung
+
+`druckdatei.py`, `meldungen.py` und `verfolgung.py` kommen ohne Home Assistant aus. Ihre Tests:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+Zweite Ebene gegen echtes Home Assistant, mit einem nachgebauten Drucker (`tests_ha/nachbau.py`):
+
+```bash
+pip install pytest-homeassistant-custom-component "habluetooth<10"
+pytest
+```
+
+---
+
+## Versionen
+
+- **0.1.0** (27.12.2026): Erste Fassung. Gramm aus der Druckdatei (`.gcode` und `.bgcode`), echter MMU-Slot über die Netzwerkmeldungen des Druckers, Abbrüche anteilig, Ereignis nach jedem Druck.
+
+## Lizenz
+
+MIT

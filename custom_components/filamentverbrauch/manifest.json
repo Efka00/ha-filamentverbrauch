@@ -1,0 +1,19 @@
+{
+  "domain": "filamentverbrauch",
+  "name": "Filamentverbrauch",
+  "after_dependencies": [
+    "prusalink"
+  ],
+  "codeowners": [
+    "@Efka00"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Efka00/ha-filamentverbrauch",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Efka00/ha-filamentverbrauch/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
