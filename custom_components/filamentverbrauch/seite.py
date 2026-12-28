@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_integration
 
 from . import fotos
+from .app import APPS
 from .bestand import BESTAND
 from .const import DOMAIN
 from .lager import LagerFehler
@@ -29,7 +30,7 @@ async def async_vorbereiten(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths([
         StaticPathConfig(await _adresse(hass), str(Path(__file__).parent / "seite"), cache_headers=True)])
     hass.http.register_view(FotoView)
-    for befehl in (_abonnieren, _tun, _rueckgaengig, _foto, _einspielen):
+    for befehl in (_abonnieren, _tun, _rueckgaengig, _foto, _einspielen, _apps, _app_verbinden, _app_trennen):
         websocket_api.async_register_command(hass, befehl)
 
 
@@ -132,3 +133,28 @@ async def _foto(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection,
 @_mit_antwort
 async def _einspielen(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection, msg: dict[str, Any]) -> dict[str, int]:
     return await hass.data[BESTAND].async_einspielen(msg["datei"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/apps"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_antwort
+async def _apps(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection, msg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Verbundene Apps, ohne den noch offenen Code."""
+    return [{"id": a["id"], "name": a["name"], "zuletzt": a["zuletzt"]} for a in hass.data[APPS].apps if a["zuletzt"]]
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/app_verbinden"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_antwort
+async def _app_verbinden(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection, msg: dict[str, Any]) -> str:
+    return await hass.data[APPS].async_verbinden()
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/app_trennen", vol.Required("app"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_antwort
+async def _app_trennen(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    await hass.data[APPS].async_trennen(msg["app"])

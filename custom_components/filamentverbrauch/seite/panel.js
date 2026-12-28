@@ -36,8 +36,10 @@ class Lager {
   abonnieren(f) { this.#hoerer.add(f); return () => this.#hoerer.delete(f); }
   #melden() { this.#hoerer.forEach((f) => f()); }
 
+  #fragen(art, angaben) { return this.hass.callWS({ type: `${TYP}/${art}`, ...angaben }); }
+  /** Eigene Änderung; nur sie nimmt „Rückgängig“ zurück. */
   async #senden(art, angaben) {
-    const { ergebnis, marke } = await this.hass.callWS({ type: `${TYP}/${art}`, ...angaben });
+    const { ergebnis, marke } = await this.#fragen(art, angaben);
     this.eigene = marke;
     return ergebnis;
   }
@@ -52,9 +54,14 @@ class Lager {
     if (!r.ok) throw new Error('Das Hochladen hat nicht geklappt');
     return (await r.json()).file_id;
   }
-  async fotoHochladen(datei) { return this.#senden('foto', { datei: await this.#hochladen(datei, 'foto') }); }
+  async fotoHochladen(datei) { return (await this.#fragen('foto', { datei: await this.#hochladen(datei, 'foto') })).ergebnis; }
   async einspielen(datei) { return this.#senden('einspielen', { datei: await this.#hochladen(datei, 'backup.zip') }); }
-  get darfEinspielen() { return this.hass.user?.is_admin; }
+  get darfVerwalten() { return this.hass.user?.is_admin; }
+
+  async apps() { return (await this.#fragen('apps')).ergebnis; }
+  /** Code für eine neue App, als Adresse, die sie öffnet. */
+  async appVerbinden() { return (await this.#fragen('app_verbinden')).ergebnis; }
+  async appTrennen(app) { await this.#fragen('app_trennen', { app }); }
 
   /** Adresse eines Fotos. Beim ersten Mal noch leer, danach kommt eine Meldung. */
   foto(name, klein) {

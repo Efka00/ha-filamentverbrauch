@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import seite
+from . import app, seite
 from .anlage import Anlage, speicher
 from .bestand import BESTAND, Bestand
 from .const import DOMAIN
@@ -23,6 +23,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Bestand laden, er gehört nicht zum Drucker."""
     bestand = hass.data[BESTAND] = Bestand(hass)
     await bestand.async_laden()
+    await app.async_vorbereiten(hass)
     await seite.async_vorbereiten(hass)
     return True
 

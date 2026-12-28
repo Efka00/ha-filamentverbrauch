@@ -6,6 +6,7 @@ from collections.abc import Callable
 import logging
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -33,6 +34,8 @@ class Bestand:
         self.fotos = Path(hass.config.path(DOMAIN, "fotos"))
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.bestand")
         self._zuhoerer: list[CALLBACK_TYPE] = []
+        self._start = uuid4().hex[:8]
+        """`marke` beginnt nach jedem Start neu, zusammen sind beide eindeutig."""
 
     async def async_laden(self) -> None:
         """Gespeicherten Bestand holen."""
@@ -58,6 +61,15 @@ class Bestand:
         ergebnis = self.lager.tun(befehl, angaben)
         self._geaendert()
         return ergebnis
+
+    @callback
+    def abgleichen(self, stand: Any, aenderungen: Any) -> dict[str, Any]:
+        """Änderungen der App übernehmen. Kennt sie danach den Stand schon, bleibt `daten` leer."""
+        if aenderungen:
+            self.lager.abgleichen(aenderungen)
+            self._geaendert()
+        neu = f"{self._start}-{self.lager.marke}"
+        return {"stand": neu, "daten": None if neu == stand else self.lager.daten}
 
     @callback
     def rueckgaengig(self, marke: int) -> None:

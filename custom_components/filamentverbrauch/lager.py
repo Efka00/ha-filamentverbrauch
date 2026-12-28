@@ -1,14 +1,14 @@
 """Bestand: Sorten, Rollen, Slots, Notizen und Drucke. Ohne Home Assistant.
 
 Die Regeln sind dieselben wie in der App „Filament-Regal“. Alle Änderungen
-laufen über `Lager.tun` (von der Seite) oder `Lager.druck_eintragen` (nach
-einem Druck).
+laufen über `Lager.tun` (von der Seite), `Lager.abgleichen` (von der App) oder
+`Lager.druck_eintragen` (nach einem Druck).
 """
 
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from copy import deepcopy
 from math import isfinite
 import re
@@ -30,6 +30,12 @@ SCHRITTE = 20
 """So viele Änderungen lassen sich zurücknehmen."""
 
 FOTONAME = re.compile(r"(?!\.\.?$)[A-Za-z0-9._-]{1,128}")
+ADRESSE = re.compile(r"https?://[^\s/]+\.\S+")
+LAENGE = {"hersteller": 100, "linie": 100, "material": 40, "farbe": 100}
+NOTIZ_LAENGE = 2000
+
+APP_NUMMERN = 10**12
+"""Ab hier vergibt die App Nummern für Neues, darunter `Lager`. So treffen sie sich nie."""
 
 type Daten = dict[str, Any]
 
@@ -48,7 +54,17 @@ def leer() -> Daten:
     return {"sorten": [], "rollen": [], "notizen": [], "drucke": [], "naechste": 1, "backup": None}
 
 
-# Angaben einer Sorte prüfen
+def naechste(nummern: Iterable[int]) -> int:
+    """Erste freie eigene Nummer. Nummern aus der App zählen nicht mit."""
+    return max((n for n in nummern if n < APP_NUMMERN), default=0) + 1
+
+
+def adresse(text: Any) -> str:
+    """Kauflink aus einem Text. Aus dem Shop geteilt, steht oft der Titel des Artikels davor."""
+    return (ADRESSE.findall(str(text or "")) or [""])[-1]
+
+
+# Angaben prüfen
 
 
 def _text(laenge: int, pflicht: bool = False) -> Callable[[Any], str]:
@@ -93,10 +109,10 @@ def _foto(wert: Any) -> str | None:
 
 SORTE: dict[str, tuple[str, Any, Callable[[Any], Any]]] = {
     # Feld: (Bezeichnung, Vorgabe, Prüfung)
-    "hersteller": ("Hersteller", "", _text(100)),
-    "linie": ("Produktlinie", "", _text(100)),
-    "material": ("Material", "PLA", _text(40, pflicht=True)),
-    "farbe": ("Farbname", "", _text(100, pflicht=True)),
+    "hersteller": ("Hersteller", "", _text(LAENGE["hersteller"])),
+    "linie": ("Produktlinie", "", _text(LAENGE["linie"])),
+    "material": ("Material", "PLA", _text(LAENGE["material"], pflicht=True)),
+    "farbe": ("Farbname", "", _text(LAENGE["farbe"], pflicht=True)),
     "hex": ("Farbe", "#9E9E9E", _muster(r"#[0-9A-Fa-f]{6}", leer_erlaubt=False)),
     "durchmesser": ("Durchmesser", 1.75, _zahl(0.5, 5, float)),
     "duese": ("Düse", None, _zahl(0, 600, leer_erlaubt=True)),
@@ -107,6 +123,70 @@ SORTE: dict[str, tuple[str, Any, Callable[[Any], Any]]] = {
     "nicht_mehr": ("Nicht mehr kaufen", False, _schalter),
     "min_voll": ("Mindestbestand", 0, _zahl(0, MIN_VOLL_MAX)),
 }
+
+
+def _aus(erlaubt: tuple[str, ...]) -> Callable[[Any], str]:
+    def pruefen(wert: Any) -> str:
+        if wert not in erlaubt:
+            raise ValueError
+        return wert
+    return pruefen
+
+
+def _tag(wert: Any) -> str | None:
+    if wert is not None and not (isinstance(wert, str) and re.fullmatch(r"[0-9A-Za-z]{1,64}", wert)):
+        raise ValueError
+    return wert
+
+
+ROLLE: dict[str, Callable[[Any], Any]] = {
+    "status": _aus(STATUS),
+    "rest": _zahl(0, HOECHSTENS, leer_erlaubt=True),
+    "slot": _zahl(1, SLOTS, leer_erlaubt=True),
+    "tag": _tag,
+}
+
+
+def _stand_oder_leer(wert: Any) -> Daten | None:
+    if wert is None:
+        return None
+    return {"status": ROLLE["status"](wert["status"]), "rest": ROLLE["rest"](wert["rest"])}
+
+
+TEIL: dict[str, Callable[[Any], Any]] = {
+    "stand": _aus((OFFEN, GEBUCHT, NICHT)),
+    "rolle": _zahl(1, 2**53, leer_erlaubt=True),
+    "folge": _zahl(0, 2**53),
+    "vorher": _stand_oder_leer,
+    "nachher": _stand_oder_leer,
+}
+"""Was ein Druck an einem Slot verbucht hat."""
+
+
+NOTIZ: dict[str, Callable[[Any], Any]] = {
+    "datum": _zahl(0, 2**53),
+    "sterne": _zahl(0, 5),
+    "text": lambda text: str(text or "")[:NOTIZ_LAENGE],
+}
+
+
+def brauchbar(regeln: dict[str, Callable[[Any], Any]], angaben: Daten) -> Daten:
+    """Was passt, der Rest fehlt. Für Angaben der App, bei denen niemand mehr nachbessern kann."""
+    fertig = {}
+    for feld, pruefen in regeln.items():
+        if feld in angaben:
+            try:
+                fertig[feld] = pruefen(angaben[feld])
+            except ValueError:
+                pass
+    return fertig
+
+
+def _sorte_der_app(angaben: Daten) -> Daten:
+    angaben = {f: w.strip()[:LAENGE[f]] if f in LAENGE and isinstance(w, str) else w for f, w in angaben.items()}
+    if "link" in angaben:
+        angaben["link"] = adresse(angaben["link"])
+    return brauchbar({feld: pruefen for feld, (_, _, pruefen) in SORTE.items()}, angaben)
 
 
 def sorte_pruefen(angaben: Daten) -> Daten:
@@ -161,6 +241,18 @@ class Lager:
         if (los := _BEFEHLE.get(befehl)) is None:
             raise LagerFehler(f"Unbekannter Befehl: {befehl}")
         return self._aendern(lambda: los(self, **angaben))
+
+    def abgleichen(self, aenderungen: Daten) -> None:
+        """Änderungen der App übernehmen: Neues, einzelne geänderte Felder, Gelöschtes.
+
+        Was die App nicht geändert hat, schickt sie nicht. Bei demselben Feld
+        gilt ihr Wert. Was es hier nicht mehr gibt, bleibt weg. Dieselben
+        Änderungen noch einmal zu schicken, schadet nicht.
+        """
+        try:
+            self._aendern(lambda: self._uebernehmen(**aenderungen))
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            raise LagerFehler("Unvollständige Angaben") from err
 
     def ersetzen(self, daten: Daten) -> None:
         """Ganzen Bestand austauschen (Backup)."""
@@ -320,12 +412,84 @@ class Lager:
                 dort["slot"] = rolle["slot"] if alte == "tausch" else None
         rolle["slot"] = slot
 
+    # Abgleich mit der App
+
+    def _uebernehmen(self, neu: Daten | None = None, geaendert: Daten | None = None, weg: Daten | None = None) -> None:
+        neu, geaendert, weg = ({**(teil if teil is not None else {})} for teil in (neu, geaendert, weg))
+
+        for e in neu.get("sorten", ()):
+            if (sorte := self._suche("sorten", e["id"])) is None:
+                sorte = self._neu_aus_app("sorten", e, {f: vorgabe for f, (_, vorgabe, _) in SORTE.items()} | {"farbe": "Ohne Namen"})
+            sorte.update(_sorte_der_app(e))
+        for e in geaendert.get("sorten", ()):
+            if sorte := self._suche("sorten", e["id"]):
+                sorte.update(_sorte_der_app(e))
+
+        umgelegt: dict[str, list[Daten]] = {"slot": [], "tag": []}
+        for e in neu.get("rollen", ()):
+            if self._suche("rollen", e["id"]) is None and self._suche("sorten", e.get("sorte")):
+                self._neu_aus_app("rollen", e, {"sorte": e["sorte"], "status": VOLL, "rest": None, "slot": None, "tag": None})
+        for e in [*neu.get("rollen", ()), *geaendert.get("rollen", ())]:
+            if (rolle := self._suche("rollen", e["id"])) is None:
+                continue
+            angaben = brauchbar(ROLLE, e)
+            rolle.update(angaben, sorte=self._sorte_oder(e, rolle))
+            for feld, rollen in umgelegt.items():
+                if feld in angaben:
+                    rollen.append(rolle)
+        for feld, rollen in umgelegt.items():
+            self._nur_einmal(feld, rollen)
+
+        for e in neu.get("notizen", ()):
+            if self._suche("notizen", e["id"]) is None and self._suche("sorten", e.get("sorte")):
+                self._neu_aus_app("notizen", e, {"sorte": e["sorte"], "datum": jetzt(), "sterne": 0, "text": ""}).pop("angelegt")
+        for e in [*neu.get("notizen", ()), *geaendert.get("notizen", ())]:
+            if notiz := self._suche("notizen", e["id"]):
+                notiz.update(brauchbar(NOTIZ, e), sorte=self._sorte_oder(e, notiz))
+
+        for e in geaendert.get("drucke", ()):
+            druck = next((d for d in self.daten["drucke"] if d["schluessel"] == e["schluessel"]), None)
+            if druck is not None and len(druck["teile"]) == len(e["teile"]):
+                neue = [brauchbar(TEIL, {**teil}) for teil in e["teile"]]
+                if all(len(teil) == len(TEIL) for teil in neue):
+                    for teil, stand in zip(druck["teile"], neue):
+                        teil.update(stand)
+
+        for liste, los in (("notizen", self._notiz_loeschen), ("rollen", self._rolle_loeschen), ("sorten", self._sorte_loeschen)):
+            for nummer in weg.get(liste, ()):
+                if self._suche(liste, nummer):
+                    los(nummer)
+
+    def _sorte_oder(self, angaben: Daten, eintrag: Daten) -> int:
+        """Sorte aus den Angaben, wenn es sie gibt."""
+        return angaben["sorte"] if self._suche("sorten", angaben.get("sorte")) else eintrag["sorte"]
+
+    def _suche(self, liste: str, nummer: Any) -> Daten | None:
+        return next((e for e in self.daten[liste] if e["id"] == nummer), None)
+
+    def _neu_aus_app(self, liste: str, angaben: Daten, vorgabe: Daten) -> Daten:
+        nummer = _zahl(1, 2**53)(angaben["id"])
+        angelegt = brauchbar({"angelegt": _zahl(1, 2**53)}, angaben).get("angelegt", jetzt())
+        eintrag = {"id": nummer, **vorgabe, "angelegt": angelegt}
+        self.daten[liste].append(eintrag)
+        self.daten["naechste"] = max(self.daten["naechste"], naechste([nummer]))
+        return eintrag
+
+    def _nur_einmal(self, feld: str, zuerst: list[Daten]) -> None:
+        """Slot und Tag gibt es je nur an einer Rolle. Die aus der App haben Vorrang."""
+        vergeben = set()
+        for rolle in [*zuerst, *(r for r in self.daten["rollen"] if r not in zuerst)]:
+            if rolle[feld] in vergeben:
+                rolle[feld] = None
+            elif rolle[feld] is not None:
+                vergeben.add(rolle[feld])
+
     # Notizen
 
     def _notiz_neu(self, sorte: int, sterne: int, text: str) -> None:
         self._finde("sorten", sorte, "Die Sorte")
         try:
-            sterne, text = _zahl(0, 5)(sterne), _text(2000)(text)
+            sterne, text = _zahl(0, 5)(sterne), _text(NOTIZ_LAENGE)(text)
         except ValueError:
             raise LagerFehler("Die Notiz passt so nicht") from None
         if not sterne and not text:

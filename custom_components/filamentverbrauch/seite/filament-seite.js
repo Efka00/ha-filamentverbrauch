@@ -30,6 +30,7 @@ const Z = {
   griff: 'M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01',
   raus: 'M14 5h5v5M19 5l-8 8M17 14v5H5V7h5',
   kopie: 'M9 9h10v11H9zM5 15V4h10',
+  handy: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
   stern: 'M12 4l2.4 5l5.6.7l-4.1 3.8l1.1 5.5l-5-2.8l-5 2.8l1.1-5.5L4 9.7l5.600-.7z',
 };
 
@@ -199,8 +200,9 @@ class FilamentSeite extends LitElement {
           ${aktiv ? html`<button class="text" @click=${() => (this.filter = { status: '', hersteller: '', ort: '' })}>Zurücksetzen</button>` : nothing}</div>` : nothing}
         <div class="zeilen">
           ${repeat(liste, (e) => e.s.id, (e) => this.zeile(e))}
-          ${liste.length ? nothing : html`<p class="nichts">${this.d.sorten.length ? 'Keine Sorte passt dazu. Ändere die Suche oder setze den Filter zurück.' : 'Noch keine Sorte da. Spiel das Backup deiner App ein oder leg eine neue Sorte an.'}</p>`}
-          ${this.lager.darfEinspielen ? html`<div class="fuss"><button class="klein" @click=${() => (this.dialog = { art: 'backup' })}>${zeichen(Z.kopie)}Backup der App einspielen</button>
+          ${liste.length ? nothing : html`<p class="nichts">${this.d.sorten.length ? 'Keine Sorte passt dazu. Ändere die Suche oder setze den Filter zurück.' : 'Noch keine Sorte da. Verbinde unten deine App oder leg eine neue Sorte an.'}</p>`}
+          ${this.lager.darfVerwalten ? html`<div class="fuss"><button class="klein" @click=${this.appOeffnen}>${zeichen(Z.handy)}App verbinden</button>
+            <button class="klein" @click=${() => (this.dialog = { art: 'backup' })}>${zeichen(Z.kopie)}Backup der App einspielen</button>
             ${this.d.backup ? html`<small>Zuletzt eingespielt: Backup vom ${tag(this.d.backup)}, ${uhr(this.d.backup)} Uhr</small>` : nothing}</div>` : nothing}
         </div>
       </section>
@@ -347,7 +349,7 @@ class FilamentSeite extends LitElement {
 
   zu() { this.dialog = null; if (this.hinweis && !this.hinweis.zurueck) this.hinweis = null; }
   dialogRahmen() {
-    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup() }[this.dialog.art]();
+    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), app: () => this.dlgApp() }[this.dialog.art]();
     return html`<dialog @close=${this.zu} @click=${(e) => e.target.localName === 'dialog' && this.zu()} aria-label=${titel}>
       <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${this.hinweis && !this.hinweis.zurueck ? html`<p class="rot" role="alert">${this.hinweis.text}</p>` : nothing}${inhalt}</div></dialog>`;
   }
@@ -411,9 +413,35 @@ class FilamentSeite extends LitElement {
       if (i) { this.zu(); this.sorte = null; }
     };
     return { titel: 'Backup der App einspielen', inhalt: html`<p>Erstelle in der App unter „Mehr“ ein Backup und wähle hier die ZIP-Datei aus. Fotos, Notizen und Slots kommen mit.</p>
-      ${this.d.sorten.length ? html`<p>Das ersetzt alles, was jetzt auf dieser Seite steht, auch die letzten Drucke. Die App bleibt unverändert.</p>` : nothing}
+      ${this.d.sorten.length ? html`<p>Das ersetzt alles, was jetzt auf dieser Seite steht, auch die letzten Drucke. Eine verbundene App bekommt danach denselben Bestand.</p>` : nothing}
       <div class="tasten"><label class="haupt knopf dateiwahl">${this.arbeitet || 'ZIP-Datei wählen'}<input id="backup" type="file" accept=".zip,application/zip,application/octet-stream" ?disabled=${!!this.arbeitet} @change=${los}></label>
         <button class="text" @click=${this.zu}>Abbrechen</button></div>` };
+  }
+
+  /** Code gleich holen: Der Tipp auf den Link muss die App ohne Umweg öffnen. */
+  async appOeffnen() {
+    const dialog = this.dialog = { art: 'app', apps: [], code: '' };
+    try { dialog.code = await this.lager.appVerbinden(); } catch (e) { dialog.fehler = e?.message || 'Das hat nicht geklappt'; }
+    while (this.dialog === dialog) {
+      const apps = await this.lager.apps().catch(() => dialog.apps);
+      if (apps.length > dialog.apps.length && dialog.geladen) dialog.neu = apps.find((a) => !dialog.apps.some((b) => b.id === a.id));
+      Object.assign(dialog, { apps, geladen: true });
+      this.requestUpdate();
+      await new Promise((weiter) => setTimeout(weiter, 2500));
+    }
+  }
+  dlgApp() {
+    const dialog = this.dialog, { apps, code, neu, fehler, kopiert } = dialog;
+    const kopieren = async () => { try { await navigator.clipboard.writeText(code); dialog.kopiert = 'ja'; } catch { dialog.kopiert = 'nein'; } this.requestUpdate(); };
+    const trennen = async (a) => { await this.versuche(() => this.lager.appTrennen(a.id)); dialog.apps = await this.lager.apps(); dialog.neu = null; this.requestUpdate(); };
+    return { titel: 'App verbinden', inhalt: html`
+      ${neu ? html`<p role="status"><b>${neu.name ?? 'Die App'} ist verbunden.</b></p>` : fehler ? html`<p class="rot" role="alert">${fehler}</p>` : html`<p>Die App „Filament-Regal“ und diese Seite haben danach denselben Bestand. Öffne diese Seite auf dem Handy mit der App und tipp hier:</p>
+        <div class="tasten"><a class=${classMap({ haupt: true, knopf: true, aus: !code })} href=${code || nothing}>In der App öffnen</a>
+          <button ?disabled=${!code} @click=${kopieren}>${kopiert === 'ja' ? 'Kopiert' : 'Code kopieren'}</button></div>
+        ${kopiert === 'nein' ? html`<p><input class="code" readonly aria-label="Code" .value=${code} @focus=${(e) => e.target.select()}></p>` : nothing}
+        <p class="leise">Passiert beim Tippen nichts, kopiere den Code und füge ihn in der App unter „Mehr“ → „Home Assistant“ ein. Er gilt eine Stunde und nur für eine App. Gib ihn nicht weiter.</p>`}
+      ${apps.length ? html`<h3>Verbunden</h3>${apps.map((a) => html`<div class="posten"><span class="wer"><b>${a.name ?? 'App'}</b><small>zuletzt ${tag(a.zuletzt)}, ${uhr(a.zuletzt)} Uhr</small></span>
+        <button class="klein" @click=${() => trennen(a)}>Trennen</button></div>`)}` : nothing}` };
   }
 
   // ---------------------------------------------------------------- Aussehen
@@ -432,7 +460,7 @@ class FilamentSeite extends LitElement {
     @media (hover: hover) { button:hover, .knopf:hover { border-color: var(--leise); } } button:disabled { opacity: .4; cursor: default; }
     :focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
     select, input { background: var(--tief); padding: 0 10px; } select { padding-right: 6px; }
-    .haupt { background: var(--fuellung); border-color: var(--fuellung); color: #fff; font-weight: 600; } .haupt:hover { background: #994508; border-color: #994508; }
+    .haupt { background: var(--fuellung); border-color: var(--fuellung); color: #fff; font-weight: 600; } .haupt:hover { background: #994508; border-color: #994508; } .aus { opacity: .4; pointer-events: none; } .code { width: 100%; }
     .klein { font-size: 15px; padding: 0 12px; } .klein.an { color: var(--akzent); border-color: var(--akzent); background: var(--hauch); }
     .text { background: none; border-color: transparent; color: var(--akzent); padding: 0 6px; } .nurzeichen { width: 44px; padding: 0; background: none; border-color: transparent; color: var(--leise); }
     .tasten { display: flex; flex-wrap: wrap; gap: 8px; } .rechts { margin-left: auto; }
@@ -487,7 +515,7 @@ class FilamentSeite extends LitElement {
     .posten, .teil { display: flex; align-items: center; gap: 12px; padding: 12px 0; } .posten { border-bottom: 1px solid var(--linie); } .posten .wer.text { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 0; color: inherit; } .grund { color: var(--leise); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .druck { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 14px 18px 6px; margin-bottom: 14px; } .druck.frage { border-color: var(--akzent); } .wann { display: grid; grid-template-columns: 1fr auto; } .wann b { overflow-wrap: anywhere; } .wann span { grid-area: 1 / 2; font-variant-numeric: tabular-nums; } .teil { border-top: 1px solid var(--linie); } .wann + .teil { margin-top: 10px; }
 
-    dialog { width: min(560px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; border: 1px solid var(--linie); border-radius: 16px; background: var(--flaeche); color: inherit; } dialog::backdrop { background: #000a; } .inhalt { padding: 18px 20px 20px; } dialog p { margin-bottom: 16px; } dialog .posten { border: 0; padding-top: 0; }
+    dialog { width: min(560px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; border: 1px solid var(--linie); border-radius: 16px; background: var(--flaeche); color: inherit; } dialog::backdrop { background: #000a; } .inhalt { padding: 18px 20px 20px; } dialog p { margin-bottom: 16px; } dialog .tasten + p { margin-top: 14px; } dialog .posten { border: 0; padding-top: 0; }
     .wahl-liste button { display: flex; width: 100%; gap: 12px; padding: 8px 0; border: 0; border-top: 1px solid var(--linie); border-radius: 0; background: none; } .wahl-liste button:hover { background: var(--hauch); }
     .maske { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .maske label:not(.knopf) { display: grid; gap: 4px; font-size: 15px; color: var(--leise); } .maske input { width: 100%; color: var(--schrift); font-size: 16px; } .maske input[type=color] { padding: 4px; } input[type=file] { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; } .breit, .bild { grid-column: 1 / -1; } .bild { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .bild .knopf, .dateiwahl { position: relative; } .knopf:focus-within { outline: 2px solid var(--akzent); outline-offset: 2px; }
     .hinweis { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 18px; border-radius: 12px; background: #333130; color: #fff; box-shadow: 0 8px 30px #0006; width: max-content; max-width: calc(100% - 24px); z-index: 5; } .hinweis button { background: none; border: 0; color: #ffb27a; font-weight: 600; }

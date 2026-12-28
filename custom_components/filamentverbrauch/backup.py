@@ -9,7 +9,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import re
 from typing import Any, BinaryIO
 import zipfile
 
@@ -24,7 +23,6 @@ FELDER = {"hersteller": "manufacturer", "linie": "productLine", "material": "mat
           "durchmesser": "diameter", "duese": "nozzleTemp", "bett": "bedTemp", "gewicht": "spoolWeight", "link": "buyUrl",
           "foto": "photo", "nicht_mehr": "noRebuy"}
 OHNE_ANGABE = {"gewicht": None}
-ADRESSE = re.compile(r"https?://[^\s/]+\.\S+")
 
 
 class BackupFehler(Exception):
@@ -97,7 +95,7 @@ def _umrechnen(wurzel: dict[str, Any], fotos: dict[str, bytes]) -> Backup:
 
     erstellt = int(wurzel.get("createdAt") or 0)
     daten = {**lager.leer(), "sorten": list(sorten.values()), "rollen": list(rollen.values()), "notizen": list(notizen.values()),
-             "naechste": max([0, *sorten, *rollen, *notizen]) + 1, "backup": erstellt}
+             "naechste": lager.naechste([*sorten, *rollen, *notizen]), "backup": erstellt}
     benutzt = {s["foto"] for s in sorten.values()}
     return Backup(daten, {n: b for n, b in fotos.items() if n in benutzt}, erstellt)
 
@@ -110,8 +108,7 @@ def _sorte(o: dict[str, Any], fotos: dict[str, bytes]) -> dict[str, Any]:
             continue
         wert = o.get(FELDER[feld], OHNE_ANGABE.get(feld, vorgabe))
         if feld == "link":
-            # Aus dem Shop geteilt, steht oft der Titel des Artikels mit im Feld.
-            wert = (ADRESSE.findall(str(wert or "")) or [""])[-1]
+            wert = lager.adresse(wert)
         try:
             sorte[feld] = pruefen(wert)
         except ValueError:

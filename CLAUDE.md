@@ -25,11 +25,18 @@ Deutsch.
   Befehle und das Abziehen. Regeln wie in der Android-App „Filament-Regal“
   (Vorgaben 1000/800/500/150/0 g, Grenzen 650/250 g, nie besser, „Leer“ und
   „Nachkaufen“ nie von selbst). Wer hier etwas ändert, ändert es auch dort.
+  `abgleichen` übernimmt Änderungen der App feldweise und nachsichtig: Was nicht
+  passt, wird übergangen, sonst hinge die App für immer fest. Nummern ab 10^12
+  kommen aus der App.
 - `backup.py` – ZIP-Backup der App lesen.
   Diese fünf ohne HA-Import, getestet in `tests/`. Neue Logik gehört hierher,
   mit Test.
 - `drucker.py` – PrusaLink: Anmeldung, Status, Auftrag, Datei.
 - `anlage.py` – Verbindung zu HA: Abfrage, UDP-Port, Speicher.
+- `app.py` – Zugang für die Android-App: Schlüssel je App (nur Prüfsumme
+  gespeichert), `POST /api/filamentverbrauch/app/abgleich`, Fotos holen und
+  schicken. Prüft den Schlüssel selbst, ohne Anmeldung bei HA. Ein falscher
+  Schlüssel darf keinen fehlgeschlagenen Anmeldeversuch auslösen.
 - `fotos.py` – Fotos verkleinern und ablegen (Pillow), Namen prüfen.
 - `bestand.py` – ein `Lager` je HA mit Speicher (`filamentverbrauch.bestand`),
   Fotos und Zuhörern. Bleibt beim Entfernen der Integration liegen.
@@ -39,6 +46,8 @@ Deutsch.
   `filament-seite.js` (Ansichten), `regeln.js` (Rechnen und Sortieren), `lit.js`
   (Lit gebündelt), Schriften. Die Adresse enthält die Version, deshalb nach
   jeder Änderung die Version erhöhen, sonst zeigen Browser den alten Stand.
+- `tests/abgleich-beispiel.json` – was App und Integration austauschen. Liegt
+  gleich im Repo der App, Änderungen am Format immer auf beiden Seiten.
 - `tests_ha/nachbau.py` – nachgebauter Drucker für die Tests gegen echtes HA.
 
 ## Was man über den Drucker wissen muss (Firmware 8.0.0, Quelltext)
@@ -88,7 +97,5 @@ Python 3.14, z. B. über `uv python install 3.14`).
 Jeder Schritt erst nach dem Go des Besitzers.
 
 1. Aktion „Rolle anlegen“, Slots und Nachkaufliste als Entities.
-2. Die App gleicht sich mit dem Bestand hier ab. Bis dahin sind es zwei
-   getrennte Bestände, der in der App gilt. Danach entfällt die Automation, die
-   „Druck beendet“ an das Handy weiterreicht.
+2. OrcaSlicer holt die Slots direkt von hier statt aus der Datei der App.
 3. Warnung beim Druckstart, wenn die Rolle im Slot nicht reicht.

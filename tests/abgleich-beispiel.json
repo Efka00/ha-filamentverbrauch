@@ -1,0 +1,72 @@
+{
+"daten": {
+"sorten": [
+  {"id": 1, "hersteller": "Beispiel", "linie": "PLA+", "material": "PLA", "farbe": "Rot", "hex": "#C8102E", "durchmesser": 1.75, "duese": 215, "bett": 60, "gewicht": 1000, "link": "https://example.com/rot", "foto": "rot.jpg", "nicht_mehr": false, "min_voll": 1, "angelegt": 1790000000000},
+  {"id": 2, "hersteller": "Muster", "linie": "", "material": "PETG", "farbe": "Blau", "hex": "#1E4FBF", "durchmesser": 2.85, "duese": null, "bett": null, "gewicht": null, "link": "", "foto": null, "nicht_mehr": true, "min_voll": 0, "angelegt": 1790000000001}
+],
+"rollen": [
+  {"id": 3, "sorte": 1, "status": "halb", "rest": 438, "slot": 3, "tag": "04AABBCC", "angelegt": 1790000000002},
+  {"id": 4, "sorte": 1, "status": "voll", "rest": null, "slot": null, "tag": null, "angelegt": 1790000000003},
+  {"id": 5, "sorte": 2, "status": "fast_leer", "rest": 150, "slot": 1, "tag": null, "angelegt": 1790000000004}
+],
+"notizen": [
+  {"id": 6, "sorte": 1, "datum": 1790000000005, "sterne": 5, "text": "druckt gut"},
+  {"id": 7, "sorte": 2, "datum": 1790000000006, "sterne": 0, "text": "zieht Fäden"}
+],
+"drucke": [
+  {"id": 8, "schluessel": "12|2026-12-28T00:32:06+01:00", "datei": "Halter.gcode", "ende": "2026-12-28T00:32:06+01:00", "abbruch": null, "teile": [{"slot": 3, "gemeldet": true, "gramm": 62, "stand": "gebucht", "rolle": 3, "folge": 1, "vorher": {"status": "halb", "rest": 500}, "nachher": {"status": "halb", "rest": 438}}, {"slot": 2, "gemeldet": false, "gramm": 5, "stand": "offen", "rolle": null, "folge": 0, "vorher": null, "nachher": null}]}
+],
+"naechste": 9,
+"backup": null
+},
+"aenderungen": {
+"neu": {
+"sorten": [
+  {"id": 1798450000000001, "hersteller": "Beispiel", "linie": "Matte", "material": "PLA", "farbe": "Grün", "hex": "#2E9E44", "durchmesser": 1.75, "duese": 210, "bett": 55, "gewicht": 1000, "link": "", "foto": "gruen.png", "nicht_mehr": false, "min_voll": 0, "angelegt": 1798450000000}
+],
+"rollen": [
+  {"id": 1798450000000002, "sorte": 1798450000000001, "status": "voll", "rest": 1000, "slot": 1, "tag": "04DDEEFF", "angelegt": 1798450000000}
+],
+"notizen": [
+  {"id": 1798450000000003, "sorte": 1, "datum": 1798450000000, "sterne": 3, "text": ""}
+]
+},
+"geaendert": {
+"sorten": [
+  {"id": 2, "farbe": "Himmelblau", "min_voll": 2}
+],
+"rollen": [
+  {"id": 3, "rest": 500},
+  {"id": 5, "slot": null, "status": "leer", "rest": 0}
+],
+"drucke": [
+  {"schluessel": "12|2026-12-28T00:32:06+01:00", "teile": [{"stand": "nicht", "rolle": null, "folge": 1, "vorher": null, "nachher": null}, {"stand": "offen", "rolle": null, "folge": 0, "vorher": null, "nachher": null}]}
+]
+},
+"weg": {
+"rollen": [4],
+"notizen": [7]
+}
+},
+"danach": {
+"sorten": [
+  {"id": 1, "hersteller": "Beispiel", "linie": "PLA+", "material": "PLA", "farbe": "Rot", "hex": "#C8102E", "durchmesser": 1.75, "duese": 215, "bett": 60, "gewicht": 1000, "link": "https://example.com/rot", "foto": "rot.jpg", "nicht_mehr": false, "min_voll": 1, "angelegt": 1790000000000},
+  {"id": 2, "hersteller": "Muster", "linie": "", "material": "PETG", "farbe": "Himmelblau", "hex": "#1E4FBF", "durchmesser": 2.85, "duese": null, "bett": null, "gewicht": null, "link": "", "foto": null, "nicht_mehr": true, "min_voll": 2, "angelegt": 1790000000001},
+  {"id": 1798450000000001, "hersteller": "Beispiel", "linie": "Matte", "material": "PLA", "farbe": "Grün", "hex": "#2E9E44", "durchmesser": 1.75, "duese": 210, "bett": 55, "gewicht": 1000, "link": "", "foto": "gruen.png", "nicht_mehr": false, "min_voll": 0, "angelegt": 1798450000000}
+],
+"rollen": [
+  {"id": 3, "sorte": 1, "status": "halb", "rest": 500, "slot": 3, "tag": "04AABBCC", "angelegt": 1790000000002},
+  {"id": 5, "sorte": 2, "status": "leer", "rest": 0, "slot": null, "tag": null, "angelegt": 1790000000004},
+  {"id": 1798450000000002, "sorte": 1798450000000001, "status": "voll", "rest": 1000, "slot": 1, "tag": "04DDEEFF", "angelegt": 1798450000000}
+],
+"notizen": [
+  {"id": 6, "sorte": 1, "datum": 1790000000005, "sterne": 5, "text": "druckt gut"},
+  {"id": 1798450000000003, "sorte": 1, "datum": 1798450000000, "sterne": 3, "text": ""}
+],
+"drucke": [
+  {"id": 8, "schluessel": "12|2026-12-28T00:32:06+01:00", "datei": "Halter.gcode", "ende": "2026-12-28T00:32:06+01:00", "abbruch": null, "teile": [{"slot": 3, "gemeldet": true, "gramm": 62, "stand": "nicht", "rolle": null, "folge": 1, "vorher": null, "nachher": null}, {"slot": 2, "gemeldet": false, "gramm": 5, "stand": "offen", "rolle": null, "folge": 0, "vorher": null, "nachher": null}]}
+],
+"naechste": 9,
+"backup": null
+}
+}

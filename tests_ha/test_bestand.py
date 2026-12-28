@@ -1,6 +1,8 @@
 """Bestand und Seite in Home Assistant: Befehle, Fotos, Backup, Abzug nach dem Druck."""
 
 import io
+import json
+from pathlib import Path
 
 from aiohttp import FormData
 from homeassistant.components import frontend
@@ -16,6 +18,7 @@ from test_backup import DATEN, mit, zippen
 
 from .test_ablauf import SLOT_2_30G
 
+VERSION = json.loads((Path(__file__).parents[1] / "custom_components" / DOMAIN / "manifest.json").read_text())["version"]
 ROT = {"hersteller": "Muster", "farbe": "Rot", "hex": "#C8102E"}
 
 
@@ -184,7 +187,7 @@ async def test_seite_haengt_am_eintrag(hass, eintrag):
     panel = hass.data[frontend.DATA_PANELS][PFAD]
     assert (panel.sidebar_title, panel.require_admin) == ("Filament", False)
     adresse = panel.config["_panel_custom"]["module_url"]
-    assert adresse.endswith("/panel.js") and "0.2.0" in adresse
+    assert adresse.endswith("/panel.js") and VERSION in adresse
     await hass.config_entries.async_reload(eintrag.entry_id)
     await hass.async_block_till_done()
     assert PFAD in hass.data[frontend.DATA_PANELS]

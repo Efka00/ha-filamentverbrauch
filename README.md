@@ -2,7 +2,7 @@
 
 Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.2.0. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ ist in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.3.0. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -120,8 +120,22 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 - **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachkaufen“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
 - **„ca.“** vor einer Menge heißt: Es ist nur der Status bekannt, die Gramm sind daraus geschätzt.
 - **Rückgängig** nimmt die letzte Änderung zurück.
-- **Backup einspielen:** Unten im Reiter „Regal“ lässt sich ein ZIP-Backup der Android-App „Filament-Regal“ einspielen, mit Fotos, Notizen und Slots. Es ersetzt den ganzen Bestand der Seite. Das dürfen nur Administratoren. Eine Verbindung zur App gibt es nicht, die beiden Bestände laufen getrennt.
+- **Backup einspielen:** Unten im Reiter „Regal“ lässt sich ein ZIP-Backup der Android-App „Filament-Regal“ einspielen, mit Fotos, Notizen und Slots. Es ersetzt den ganzen Bestand der Seite. Das dürfen nur Administratoren.
+- **App verbinden:** siehe nächster Abschnitt.
 - **Daten:** Der Bestand liegt in Home Assistant unter `.storage/filamentverbrauch.bestand`, die Fotos im Ordner `filamentverbrauch/fotos` neben der Konfiguration. Beides ist in den Backups von Home Assistant enthalten. Wird die Integration entfernt, bleiben die Daten liegen.
+
+### Android-App „Filament-Regal“ verbinden
+
+App und Seite haben danach denselben Bestand. Die App behält eine Kopie und geht auch ohne Netz.
+
+1. Home Assistant muss von außen über https erreichbar sein, zum Beispiel mit dem Fernzugriff von Home Assistant Cloud.
+2. Die Seite „Filament“ auf dem Handy öffnen, auf dem die App installiert ist. Unten im Reiter „Regal“ auf **App verbinden** tippen, dann auf **In der App öffnen**. Das dürfen nur Administratoren.
+3. In der App bestätigen und wählen, welcher Bestand gilt.
+
+- Die App bekommt einen eigenen Schlüssel. Er gilt nur für den Bestand dieser Seite und öffnet sonst nichts in Home Assistant. Gespeichert ist hier nur seine Prüfsumme.
+- Ein Code gilt eine Stunde und für eine App. **Trennen** im selben Fenster sperrt eine App sofort.
+- Haben beide Seiten etwas geändert, zählt jede Angabe für sich. Bei derselben Angabe gilt der Wert der App.
+- Der Verbrauch wird nur hier abgezogen, nicht noch einmal in der App.
 
 ---
 
@@ -165,6 +179,7 @@ pytest
 
 ## Versionen
 
+- **0.3.0** (28.12.2026): Die Android-App „Filament-Regal“ (ab Build 18) lässt sich verbinden und hat dann denselben Bestand wie die Seite, mit Fotos und den letzten Drucken. Einrichten auf der Seite „Filament“ unter „App verbinden“, mit eigenem Schlüssel je App.
 - **0.2.0** (28.12.2026): Neue Seite „Filament“ in der Seitenleiste. Sorten und Rollen mit Fotos und Notizen, Slots zum Ziehen, Nachkaufliste und letzte Drucke. Der Verbrauch wird nach jedem Druck von der Rolle im Slot abgezogen. Backup der App „Filament-Regal“ einspielen, auch mit Fotos.
 - **0.1.0** (27.12.2026): Erste Fassung. Gramm aus der Druckdatei (`.gcode` und `.bgcode`), echter MMU-Slot über die Netzwerkmeldungen des Druckers, Abbrüche anteilig, Ereignis nach jedem Druck.
 
