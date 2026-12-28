@@ -13,6 +13,14 @@ export const rest = (r) => r.rest ?? STATUS.find(([k]) => k === r.status)[2] ?? 
 export const summe = (rollen) => rollen.reduce((a, r) => a + rest(r), 0);
 export const geschaetzt = (rollen) => rollen.some((r) => r.rest == null);
 
+/** Die im Drucker zuerst, dann die mit dem wenigsten Rest. */
+export const reihenfolge = (rollen) => [...rollen].sort((a, b) => (a.slot ?? 9) - (b.slot ?? 9) || rest(a) - rest(b) || a.id - b.id);
+
+/** „2026-12-28“ → „28.12.2026“ */
+export const datum = (tag) => tag?.split('-').reverse().join('.');
+/** Wann eine Rolle zuletzt benutzt wurde. Angebrochen ohne Datum: Das war, bevor die Drucke gezählt wurden. */
+export const benutzt = (r) => r.zuletzt ? `zuletzt ${datum(r.zuletzt)}` : r.zuerst ? `seit ${datum(r.zuerst)}` : r.status === 'voll' ? 'unbenutzt' : STATUSNAME[r.status];
+
 export const FARBTOENE = ['Weiß', 'Gelb', 'Orange', 'Rot', 'Pink', 'Lila', 'Blau', 'Grün', 'Braun', 'Grau', 'Schwarz'];
 
 /** Nummer der Farbgruppe (siehe FARBTOENE) und Helligkeit 0–1. */
