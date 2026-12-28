@@ -21,15 +21,22 @@ Deutsch.
 - `druckdatei.py` – Gramm je Werkzeug aus `.gcode`/`.bgcode`, stückweise.
 - `meldungen.py` – UDP-Meldungen des Druckers (`mmu_comm`) auswerten.
 - `verfolgung.py` – laufenden Druck verfolgen, Ende erkennen, abrechnen.
-- `lager.py` – Bestand der Seite: Sorten, Rollen, Notizen, letzte Drucke, alle
+- `lager.py` – Bestand der Seite: Sorten, Rollen, letzte Drucke, alle
   Befehle und das Abziehen. Regeln wie in der Android-App „Filament-Regal“
   (Vorgaben 1000/800/500/150/0 g, Grenzen 650/250 g, nie besser, „Leer“ und
   „Nachkaufen“ nie von selbst). Wer hier etwas ändert, ändert es auch dort.
   `abgleichen` übernimmt Änderungen der App feldweise und nachsichtig: Was nicht
   passt, wird übergangen, sonst hinge die App für immer fest. Nummern ab 10^12
   kommen aus der App.
-  Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): Lagerorte
-  (`orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal) und die
+  Ein `kommentar` je Sorte, bewusst keiner je Rolle und keine Sterne. `notizen`
+  bleibt eine leere Liste: Build 18 der App bricht ohne sie ab und schickt noch
+  einzelne Notizen, `_notiz_anhaengen` macht daraus Zeilen im Kommentar (genau
+  wie `withNote` in der App).
+  `zuerst`/`zuletzt` an der Rolle rechnet `_benutzt_nachfuehren` aus
+  `verbrauch`. Was der Mensch einträgt, steht in `von_hand` und gilt vor;
+  `zuletzt` nur bis zum nächsten Druck.
+  Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): `von_hand`,
+  Lagerorte (`orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal) und die
   Statistik (`verbrauch`, `fruehere`). `verbrauch` wird nach jeder Änderung aus
   den Drucken nachgeführt und bleibt, auch wenn Druck, Rolle oder Sorte weg
   sind. Geschätzte Startwerte sind bewusst nicht drin, viele Sorten standen
@@ -83,7 +90,8 @@ Python 3.14, z. B. über `uv python install 3.14`).
 ## Ablauf einer Änderung (geht komplett aus einem Claude-Chat)
 
 1. Code ändern, Tests ergänzen und laufen lassen.
-2. Version hochzählen in `custom_components/filamentverbrauch/manifest.json`.
+2. Version hochzählen in `custom_components/filamentverbrauch/manifest.json`,
+   in kleinen Schritten (0.4.0 → 0.4.1).
 3. README: „**Stand:** Version X.Y.Z“ anpassen und unter „Versionen“ oben einen
    Eintrag `- **X.Y.Z** (TT.MM.JJJJ): Was sich geändert hat.` ergänzen. Dieser
    Text wird zum Release-Text.
@@ -102,13 +110,6 @@ Python 3.14, z. B. über `uv python install 3.14`).
 
 Jeder Schritt erst nach dem Go des Besitzers.
 
-Der Besitzer sammelt gerade weitere Ideen; Punkt 0 und was noch dazukommt,
-wird die nächste Version.
-
-0. Regal-Liste: Sorten mit mehreren Rollen klappen auf, je Rolle „zuletzt
-   benutzt“, Balken, Gramm und Ort; die Rolle im Drucker hervorgehoben.
-   Je Rolle auch „angelegt am“, „zuerst benutzt“, „zuletzt benutzt“ (aus den
-   Drucken, von Hand änderbar) und ein Kommentar.
 1. Aktion „Rolle anlegen“, Slots und Nachkaufliste als Entities.
 2. OrcaSlicer holt die Slots direkt von hier statt aus der Datei der App.
 3. Warnung beim Druckstart, wenn die Rolle im Slot nicht reicht.
