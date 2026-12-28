@@ -222,13 +222,15 @@ async def test_druck_wird_von_der_rolle_abgezogen(hass, ablauf, drucker):
 
 async def test_bestand_aus_0_3_0_bekommt_statistik_und_behaelt_alles(hass, hass_storage):
     alt = deepcopy(BEISPIEL["daten"])
-    del alt["orte"]
+    verbrauch = alt["verbrauch"]
+    for neu in ("orte", "verbrauch", "fruehere"):
+        del alt[neu]
     for rolle in alt["rollen"]:
         del rolle["lager"]
     hass_storage[f"{DOMAIN}.bestand"] = {"version": 1, "minor_version": 1, "key": f"{DOMAIN}.bestand", "data": deepcopy(alt)}
     assert await async_setup_component(hass, DOMAIN, {})
     lager = hass.data[BESTAND].lager
-    assert lager.fuer_app() == {**alt, "orte": [], "rollen": [{**r, "lager": None} for r in alt["rollen"]]}
+    assert lager.fuer_app() == {**alt, "orte": [], "verbrauch": verbrauch, "fruehere": [], "rollen": [{**r, "lager": None} for r in alt["rollen"]]}
     assert [(v["sorte"], v["gramm"], v["tag"]) for v in lager.daten["verbrauch"]] == [(1, 62, "2026-12-28")]
     assert lager.daten["orte"] == []
 

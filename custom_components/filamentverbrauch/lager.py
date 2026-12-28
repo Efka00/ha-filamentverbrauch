@@ -64,7 +64,7 @@ def leer() -> Daten:
             "orte": [], "verbrauch": [], "fruehere": []}
 
 
-FUER_DIE_APP = ("sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup")
+FUER_DIE_APP = ("sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup", "verbrauch", "fruehere")
 NICHT_IM_BACKUP = ("lager", "von_hand")
 """Angaben an der Rolle, die im Backup der App fehlen."""
 
@@ -411,7 +411,7 @@ class Lager:
     # Nachschlagen
 
     def fuer_app(self) -> Daten:
-        """Was die App bekommt. Statistik und Links zur Datenbank kennt sie nicht."""
+        """Was die App bekommt. Links zur Datenbank und von Hand gesetzte Tage kennt sie nicht."""
         return {**{k: self.daten[k] for k in FUER_DIE_APP},
                 "sorten": [{k: w for k, w in s.items() if k != "datenbank"} for s in self.daten["sorten"]],
                 "rollen": [{**{k: w for k, w in r.items() if k != "von_hand"}, "lager": r.get("lager")} for r in self.daten["rollen"]]}

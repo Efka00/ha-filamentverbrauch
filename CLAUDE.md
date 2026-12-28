@@ -38,12 +38,14 @@ Deutsch.
   Lagerorte: `orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal. Die App
   (ab Build 20) zeigt sie und legt Rollen um, anlegen und umbenennen geht nur
   hier. Einen Ort, den es nicht gibt, übergeht `abgleichen`.
-  Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): `von_hand`,
-  der Link `datenbank` an der Sorte und die Statistik (`verbrauch`, `fruehere`).
+  Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): `von_hand`
+  und der Link `datenbank` an der Sorte. Die Statistik (`verbrauch`, `fruehere`)
+  bekommt die App seit 0.4.3 und zeigt sie nur an; Änderungen daran schickt sie nie.
   `fuer_orca()` liefert nur die belegten Slots, mit Rest und ob er geschätzt ist. `verbrauch` wird nach jeder Änderung aus
   den Drucken nachgeführt und bleibt, auch wenn Druck, Rolle oder Sorte weg
   sind. Geschätzte Startwerte sind bewusst nicht drin, viele Sorten standen
-  damit gleichauf. In die App nur mit neuer Room-Migration und Formatänderung.
+  damit gleichauf. Die Rangliste rechnen `rangliste` in `regeln.js` und
+  `ranking` in der App gleich.
 - `backup.py` – ZIP-Backup der App lesen.
   Diese fünf ohne HA-Import, getestet in `tests/`. Neue Logik gehört hierher,
   mit Test.

@@ -1,4 +1,4 @@
-// Die Filament-Seite: Regal, Slots, Nachkaufen, Drucke, Statistik.
+// Die Filament-Seite: Bestand, Slots, Nachkaufen, Drucke, Statistik.
 // Bekommt ein „lager“ (siehe panel.js) und weiß nicht, woher die Daten kommen.
 // Aussehen nach dem Vorbild von Spoolman (https://github.com/Donkie/Spoolman), Code eigenständig.
 import { LitElement, html, svg, css, nothing, repeat, live, classMap } from './lit.js';
@@ -172,7 +172,7 @@ class FilamentSeite extends LitElement {
     }
     const { kaufen, bald, wenig } = this.einkauf;
     const marke = { nachkaufen: kaufen.length + bald.length + wenig.length, drucke: this.offeneFragen };
-    const reiter = [['regal', 'Regal'], ['slots', 'Slots'], ['nachkaufen', 'Nachkaufen'], ['drucke', 'Drucke'], ['statistik', 'Statistik']];
+    const reiter = [['regal', 'Bestand'], ['slots', 'Slots'], ['nachkaufen', 'Nachkaufen'], ['drucke', 'Drucke'], ['statistik', 'Statistik']];
     return html`
       <header>
         ${this.menueKnopf()}<b class="titel">${this.zeichenMarke()}<span>Filament-Regal</span></b>
@@ -208,7 +208,7 @@ class FilamentSeite extends LitElement {
   }
   ort(r) { return r.slot ? html`<span class="ort slot">Slot ${r.slot}</span>` : html`<span class="ort">${this.lagerort(r.lager)}</span>`; }
 
-  // ---------------------------------------------------------------- Regal
+  // ---------------------------------------------------------------- Bestand
 
   regal() {
     const liste = this.liste, gewaehlt = this.d.sorten.find((s) => s.id === this.sorte);

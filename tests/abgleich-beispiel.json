@@ -18,7 +18,11 @@
   {"id": 8, "schluessel": "12|2026-12-28T00:32:06+01:00", "datei": "Halter.gcode", "ende": "2026-12-28T00:32:06+01:00", "abbruch": null, "teile": [{"slot": 3, "gemeldet": true, "gramm": 62, "stand": "gebucht", "rolle": 3, "folge": 1, "vorher": {"status": "halb", "rest": 500}, "nachher": {"status": "halb", "rest": 438}}, {"slot": 2, "gemeldet": false, "gramm": 5, "stand": "offen", "rolle": null, "folge": 0, "vorher": null, "nachher": null}]}
 ],
 "naechste": 9,
-"backup": null
+"backup": null,
+"verbrauch": [
+  {"druck": "12|2026-12-28T00:32:06+01:00", "teil": 0, "tag": "2026-12-28", "sorte": 1, "rolle": 3, "gramm": 62}
+],
+"fruehere": []
 },
 "aenderungen": {
 "neu": {
@@ -66,6 +70,8 @@
   {"id": 8, "schluessel": "12|2026-12-28T00:32:06+01:00", "datei": "Halter.gcode", "ende": "2026-12-28T00:32:06+01:00", "abbruch": null, "teile": [{"slot": 3, "gemeldet": true, "gramm": 62, "stand": "nicht", "rolle": null, "folge": 1, "vorher": null, "nachher": null}, {"slot": 2, "gemeldet": false, "gramm": 5, "stand": "offen", "rolle": null, "folge": 0, "vorher": null, "nachher": null}]}
 ],
 "naechste": 9,
-"backup": null
+"backup": null,
+"verbrauch": [],
+"fruehere": []
 }
 }

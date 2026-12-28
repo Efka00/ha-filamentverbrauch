@@ -116,9 +116,18 @@ class Update(unittest.TestCase):
 
 
 class Abgleich(unittest.TestCase):
+    def test_die_app_bekommt_die_statistik(self):
+        """Mit gelöschten Rollen und Sorten, sonst zeigte sie weniger als die Seite."""
+        l = bestand()
+        l.druck_eintragen(druck(1, (1, 60), (2, 5)))
+        l.tun("sorte_loeschen", {"id": 1})
+        app = l.fuer_app()
+        self.assertEqual([(1, 60, "2026-12-28"), (2, 5, "2026-12-28")], [(v["sorte"], v["gramm"], v["tag"]) for v in app["verbrauch"]])
+        self.assertEqual(["Rot"], [s["farbe"] for s in app["fruehere"]])
+
     def test_die_app_bekommt_nur_ihren_teil(self):
         l = bestand()
-        self.assertEqual({"sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup"}, set(l.fuer_app()))
+        self.assertEqual({"sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup", "verbrauch", "fruehere"}, set(l.fuer_app()))
 
 
 if __name__ == "__main__":
