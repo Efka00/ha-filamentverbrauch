@@ -1,4 +1,4 @@
-"""Bestand: Sorten, Rollen, Slots, Notizen und Drucke. Ohne Home Assistant.
+"""Bestand: Sorten, Rollen, Slots und Drucke. Ohne Home Assistant.
 
 Die Regeln sind dieselben wie in der App „Filament-Regal“. Alle Änderungen
 laufen über `Lager.tun` (von der Seite), `Lager.abgleichen` (von der App) oder
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Iterable
 from copy import deepcopy
+from datetime import date, datetime, tzinfo
 from math import isfinite
 import re
 from time import time
@@ -31,8 +32,7 @@ SCHRITTE = 20
 
 FOTONAME = re.compile(r"(?!\.\.?$)[A-Za-z0-9._-]{1,128}")
 ADRESSE = re.compile(r"https?://[^\s/]+\.\S+")
-LAENGE = {"hersteller": 100, "linie": 100, "material": 40, "farbe": 100}
-NOTIZ_LAENGE = 2000
+LAENGE = {"hersteller": 100, "linie": 100, "material": 40, "farbe": 100, "kommentar": 10000}
 
 ORTE = 30
 """Mehr Lagerorte nimmt die Seite nicht an."""
@@ -57,13 +57,16 @@ def leer() -> Daten:
 
     `backup` = Zeitpunkt des eingespielten Backups, `verbrauch` = was nach
     Drucken abgezogen wurde (Statistik), `fruehere` = gelöschte Sorten, die
-    darin noch vorkommen.
+    darin noch vorkommen. `notizen` ist seit 0.4.1 immer leer, siehe
+    `Lager._notizen_einarbeiten`.
     """
     return {"sorten": [], "rollen": [], "notizen": [], "drucke": [], "naechste": 1, "backup": None,
             "orte": [], "verbrauch": [], "fruehere": []}
 
 
 FUER_DIE_APP = ("sorten", "rollen", "notizen", "drucke", "naechste", "backup")
+NUR_HIER = ("lager", "von_hand")
+"""Angaben an der Rolle, die die App nicht bekommt."""
 
 
 def naechste(nummern: Iterable[int]) -> int:
@@ -113,6 +116,12 @@ def _schalter(wert: Any) -> bool:
     return wert
 
 
+def _datum(wert: Any) -> str | None:
+    if wert is not None and not (isinstance(wert, str) and date.fromisoformat(wert).isoformat() == wert):
+        raise ValueError
+    return wert
+
+
 def _foto(wert: Any) -> str | None:
     if wert is not None and not (isinstance(wert, str) and FOTONAME.fullmatch(wert)):
         raise ValueError
@@ -134,6 +143,7 @@ SORTE: dict[str, tuple[str, Any, Callable[[Any], Any]]] = {
     "foto": ("Foto", None, _foto),
     "nicht_mehr": ("Nicht mehr kaufen", False, _schalter),
     "min_voll": ("Mindestbestand", 0, _zahl(0, MIN_VOLL_MAX)),
+    "kommentar": ("Kommentar", "", _text(LAENGE["kommentar"])),
 }
 
 
@@ -151,11 +161,16 @@ def _tag(wert: Any) -> str | None:
     return wert
 
 
+BENUTZT = ("zuerst", "zuletzt")
+"""Tage, an denen eine Rolle benutzt wurde, „JJJJ-MM-TT“ oder None."""
+
 ROLLE: dict[str, Callable[[Any], Any]] = {
     "status": _aus(STATUS),
     "rest": _zahl(0, HOECHSTENS, leer_erlaubt=True),
     "slot": _zahl(1, SLOTS, leer_erlaubt=True),
     "tag": _tag,
+    "angelegt": _zahl(1, 2**53),
+    **dict.fromkeys(BENUTZT, _datum),
 }
 
 
@@ -176,10 +191,10 @@ TEIL: dict[str, Callable[[Any], Any]] = {
 
 
 NOTIZ: dict[str, Callable[[Any], Any]] = {
-    "datum": _zahl(0, 2**53),
-    "sterne": _zahl(0, 5),
-    "text": lambda text: str(text or "")[:NOTIZ_LAENGE],
+    "datum": _zahl(0, 10**14),
+    "text": lambda text: str(text or "").strip(),
 }
+"""Notizen gab es bis 0.4.0 und in der App bis Build 18."""
 
 
 def brauchbar(regeln: dict[str, Callable[[Any], Any]], angaben: Daten) -> Daten:
@@ -240,12 +255,14 @@ def _minus(stand: Daten, gramm: int) -> Daten:
 class Lager:
     """Der Bestand mit allen Änderungen."""
 
-    def __init__(self, daten: Daten | None = None) -> None:
+    def __init__(self, daten: Daten | None = None, zone: tzinfo | None = None) -> None:
         self.daten: Daten = {**leer(), **(daten or {})}
+        self._zone = zone
         self.marke = 0
         """Zählt jede Änderung. Damit lässt sich genau die letzte zurücknehmen."""
         self._frueher: deque[tuple[int, Daten]] = deque(maxlen=SCHRITTE)
-        self._statistik_nachfuehren([])
+        self._notizen_einarbeiten()
+        self._nachfuehren([])
 
     # Änderungen
 
@@ -273,10 +290,16 @@ class Lager:
             # Nummern steigen weiter, sonst träfe „Rückgängig“ die falschen. Lagerorte und Statistik kennt nur diese Seite.
             alt = self.daten
             self.daten = {**alt, **daten, "naechste": max(daten["naechste"], alt["naechste"])}
-            lager = {(r["id"], r["sorte"]): r["lager"] for r in alt["rollen"] if r.get("lager")}
+            vorher = {(r["id"], r["sorte"]): r for r in alt["rollen"]}
+            geblieben = set()
             for rolle in self.daten["rollen"]:
-                if ort := lager.get((rolle["id"], rolle["sorte"])):
-                    rolle["lager"] = ort
+                if gleiche := vorher.get((rolle["id"], rolle["sorte"])):
+                    geblieben.add(rolle["id"])
+                    rolle.update({f: gleiche[f] for f in NUR_HIER if f in gleiche and f not in rolle})
+            for v in self.daten["verbrauch"]:
+                if v["rolle"] not in geblieben:
+                    v["rolle"] = None
+            self._notizen_einarbeiten()
         self._aendern(los)
 
     def rueckgaengig(self, marke: int) -> None:
@@ -310,7 +333,7 @@ class Lager:
                 neu["teile"].append(teil)
                 rolle = self._im_slot(slot) if teil["gemeldet"] else None
                 if rolle is not None:
-                    self._buchen(teil, rolle)
+                    self._buchen(neu, teil, rolle)
             del self.daten["drucke"][DRUCKE:]
         self._aendern(los)
         return True
@@ -319,7 +342,7 @@ class Lager:
         vorher = deepcopy(self.daten)
         try:
             ergebnis = los()
-            self._statistik_nachfuehren(vorher["sorten"])
+            self._nachfuehren(vorher["sorten"])
         except TypeError as err:
             self.daten = vorher
             raise LagerFehler("Unvollständige Angaben") from err
@@ -330,10 +353,28 @@ class Lager:
         self._frueher.append((self.marke, vorher))
         return ergebnis
 
-    # Statistik
+    # Was sich aus den Drucken ergibt
+
+    def _nachfuehren(self, sorten_vorher: list[Daten]) -> None:
+        self._statistik_nachfuehren(sorten_vorher)
+        self._benutzt_nachfuehren()
+
+    def _benutzt_nachfuehren(self) -> None:
+        """Zuerst und zuletzt benutzt: von Hand eingetragen (`von_hand`), sonst aus den Drucken."""
+        tage: dict[int, list[str]] = {}
+        for v in self.daten["verbrauch"]:
+            tage.setdefault(v["rolle"], []).append(v["tag"])
+        for rolle in self.daten["rollen"]:
+            gedruckt = tage.get(rolle["id"], ())
+            benutzt = dict(zip(BENUTZT, (min(gedruckt, default=None), max(gedruckt, default=None))))
+            # Bucht die App um, schickt sie die Daten mit. Was die Drucke ohnehin sagen, ist keine Handarbeit.
+            hand = {f: t for f, t in rolle.pop("von_hand", {}).items() if t != benutzt[f]}
+            rolle.update(benutzt | hand)
+            if hand:
+                rolle["von_hand"] = hand
 
     def _statistik_nachfuehren(self, sorten_vorher: list[Daten]) -> None:
-        """Verbrauch je Sorte an die Drucke anpassen.
+        """Verbrauch je Sorte und Rolle an die Drucke anpassen.
 
         Solange ein Druck in der Liste steht, kann sich noch ändern, von
         welcher Rolle er kam. Danach bleibt sein Verbrauch, wie er ist, ebenso
@@ -343,12 +384,13 @@ class Lager:
         sorte_von = {r["id"]: r["sorte"] for r in d["rollen"]}
         gemerkt = {(v["druck"], v["teil"]): v["sorte"] for v in d["verbrauch"]}
         in_der_liste = {druck["schluessel"] for druck in d["drucke"]}
-        verbrauch = [v for v in d["verbrauch"] if v["druck"] not in in_der_liste]
+        verbrauch = [{"rolle": None, **v} for v in d["verbrauch"] if v["druck"] not in in_der_liste]
         for druck in d["drucke"]:
             for i, teil in enumerate(druck["teile"]):
                 sorte = sorte_von.get(teil["rolle"]) or gemerkt.get((druck["schluessel"], i))
                 if teil["stand"] == GEBUCHT and sorte is not None:
-                    verbrauch.append({"druck": druck["schluessel"], "teil": i, "tag": druck["ende"][:10], "sorte": sorte, "gramm": teil["gramm"]})
+                    verbrauch.append({"druck": druck["schluessel"], "teil": i, "tag": druck["ende"][:10],
+                                      "sorte": sorte, "rolle": teil["rolle"], "gramm": teil["gramm"]})
         d["verbrauch"] = verbrauch
 
         da = {s["id"] for s in d["sorten"]}
@@ -360,7 +402,8 @@ class Lager:
 
     def fuer_app(self) -> Daten:
         """Was die App bekommt. Lagerorte und Statistik kennt sie nicht."""
-        return {k: self.daten[k] for k in FUER_DIE_APP}
+        return {**{k: self.daten[k] for k in FUER_DIE_APP},
+                "rollen": [{k: w for k, w in r.items() if k not in NUR_HIER} for r in self.daten["rollen"]]}
 
     def fotos(self) -> set[str]:
         """Alle Fotos, die noch gebraucht werden, auch für „Rückgängig“."""
@@ -405,7 +448,28 @@ class Lager:
         self.daten["sorten"].remove(self._finde("sorten", id, "Die Sorte"))
         for rolle in [r for r in self.daten["rollen"] if r["sorte"] == id]:
             self._rolle_loeschen(rolle["id"])
-        self.daten["notizen"] = [n for n in self.daten["notizen"] if n["sorte"] != id]
+
+    def _notizen_einarbeiten(self) -> None:
+        """Notizen aus alten Ständen in den Kommentar der Sorte schreiben, die älteste zuerst.
+
+        Die Liste selbst bleibt leer stehen, die App bis Build 18 erwartet sie.
+        """
+        for sorte in self.daten["sorten"]:
+            sorte.setdefault("kommentar", "")
+        for notiz in sorted(self.daten["notizen"], key=lambda n: (n["datum"], n["id"])):
+            self._notiz_anhaengen(notiz)
+        self.daten["notizen"] = []
+
+    def _notiz_anhaengen(self, angaben: Daten) -> None:
+        """Eine Notiz als „TT.MM.JJJJ: Text“ in den Kommentar, wenn sie dort noch nicht steht."""
+        sorte = self._suche("sorten", angaben.get("sorte"))
+        notiz = {"datum": 0, "text": ""} | brauchbar(NOTIZ, angaben)
+        if sorte is None or not (zeile := notiz["text"]):
+            return
+        if notiz["datum"]:
+            zeile = f"{datetime.fromtimestamp(notiz['datum'] / 1000, self._zone):%d.%m.%Y}: {zeile}"
+        if f"\n{zeile}\n" not in f"\n{sorte['kommentar']}\n":
+            sorte["kommentar"] = f"{sorte['kommentar']}\n{zeile}".strip()[:LAENGE["kommentar"]]
 
     # Rollen
 
@@ -420,7 +484,7 @@ class Lager:
         self._finde("sorten", sorte, "Die Sorte")
         nummer = self._nummer()
         self.daten["rollen"].append({"id": nummer, "sorte": sorte, "status": VOLL, "rest": VORGABE[VOLL],
-                                     "slot": None, "tag": None, "angelegt": jetzt()})
+                                     "slot": None, "tag": None, "angelegt": jetzt(), "zuerst": None, "zuletzt": None})
         return nummer
 
     def _rolle_loeschen(self, id: int) -> None:  # noqa: A002
@@ -441,6 +505,28 @@ class Lager:
             rolle["rest"] = _zahl(0, HOECHSTENS)(rest)
         except ValueError:
             raise LagerFehler("Die Restmenge passt so nicht") from None
+
+    def _rolle_daten(self, id: int, **daten: Any) -> None:  # noqa: A002
+        """„angelegt“ (ms), „zuerst“ und „zuletzt“ (Tag) von Hand. None = wieder aus den Drucken."""
+        rolle = self._finde("rollen", id, "Die Rolle")
+        if not daten.keys() <= {"angelegt", *BENUTZT}:
+            raise TypeError
+        try:
+            daten = {feld: ROLLE[feld](wert) for feld, wert in daten.items()}
+        except ValueError:
+            raise LagerFehler("Das Datum passt so nicht") from None
+        self._rolle_aendern(rolle, daten)
+
+    def _rolle_aendern(self, rolle: Daten, angaben: Daten) -> None:
+        """Geprüfte Angaben übernehmen. Wann sie benutzt wurde, gilt dann als von Hand eingetragen."""
+        hand = rolle.setdefault("von_hand", {})
+        for feld, wert in angaben.items():
+            if feld not in BENUTZT:
+                rolle[feld] = wert
+            elif wert is None:
+                hand.pop(feld, None)
+            else:
+                hand[feld] = wert
 
     def _rolle_ort(self, id: int, slot: int | None, alte: str = "regal", **mehr: int | None) -> None:  # noqa: A002
         """In einen Slot legen, mit None zurück an ihren Lagerort.
@@ -519,7 +605,7 @@ class Lager:
             if (rolle := self._suche("rollen", e["id"])) is None:
                 continue
             angaben = brauchbar(ROLLE, e)
-            rolle.update(angaben, sorte=self._sorte_oder(e, rolle))
+            self._rolle_aendern(rolle, {**angaben, "sorte": self._sorte_oder(e, rolle)})
             for feld, rollen in umgelegt.items():
                 if feld in angaben:
                     rollen.append(rolle)
@@ -527,11 +613,7 @@ class Lager:
             self._nur_einmal(feld, rollen)
 
         for e in neu.get("notizen", ()):
-            if self._suche("notizen", e["id"]) is None and self._suche("sorten", e.get("sorte")):
-                self._neu_aus_app("notizen", e, {"sorte": e["sorte"], "datum": jetzt(), "sterne": 0, "text": ""}).pop("angelegt")
-        for e in [*neu.get("notizen", ()), *geaendert.get("notizen", ())]:
-            if notiz := self._suche("notizen", e["id"]):
-                notiz.update(brauchbar(NOTIZ, e), sorte=self._sorte_oder(e, notiz))
+            self._notiz_anhaengen(e)
 
         for e in geaendert.get("drucke", ()):
             druck = next((d for d in self.daten["drucke"] if d["schluessel"] == e["schluessel"]), None)
@@ -541,7 +623,7 @@ class Lager:
                     for teil, stand in zip(druck["teile"], neue):
                         teil.update(stand)
 
-        for liste, los in (("notizen", self._notiz_loeschen), ("rollen", self._rolle_loeschen), ("sorten", self._sorte_loeschen)):
+        for liste, los in (("rollen", self._rolle_loeschen), ("sorten", self._sorte_loeschen)):
             for nummer in weg.get(liste, ()):
                 if self._suche(liste, nummer):
                     los(nummer)
@@ -570,28 +652,13 @@ class Lager:
             elif rolle[feld] is not None:
                 vergeben.add(rolle[feld])
 
-    # Notizen
-
-    def _notiz_neu(self, sorte: int, sterne: int, text: str) -> None:
-        self._finde("sorten", sorte, "Die Sorte")
-        try:
-            sterne, text = _zahl(0, 5)(sterne), _text(NOTIZ_LAENGE)(text)
-        except ValueError:
-            raise LagerFehler("Die Notiz passt so nicht") from None
-        if not sterne and not text:
-            raise LagerFehler("Die Notiz ist leer")
-        self.daten["notizen"].append({"id": self._nummer(), "sorte": sorte, "datum": jetzt(), "sterne": sterne, "text": text})
-
-    def _notiz_loeschen(self, id: int) -> None:  # noqa: A002
-        self.daten["notizen"].remove(self._finde("notizen", id, "Die Notiz"))
-
     # Drucke
 
     def _teil_zuordnen(self, druck: int, teil: int, rolle: int) -> None:
         eintrag = self._teil(druck, teil)
         ziel = self._finde("rollen", rolle, "Die Rolle")
         self._zurueckgeben(eintrag)
-        self._buchen(eintrag, ziel)
+        self._buchen(self._suche("drucke", druck), eintrag, ziel)
 
     def _teil_nicht(self, druck: int, teil: int) -> None:
         eintrag = self._teil(druck, teil)
@@ -601,12 +668,15 @@ class Lager:
     def _buchungen(self) -> list[Daten]:
         return [t for d in self.daten["drucke"] for t in d["teile"] if t["stand"] == GEBUCHT]
 
-    def _buchen(self, teil: Daten, rolle: Daten) -> None:
+    def _buchen(self, druck: Daten, teil: Daten, rolle: Daten) -> None:
         folge = max((t["folge"] for t in self._buchungen()), default=0) + 1
         vorher = _stand(rolle)
         nachher = _minus(vorher, teil["gramm"])
         rolle.update(nachher)
         teil.update(stand=GEBUCHT, rolle=rolle["id"], folge=folge, vorher=vorher, nachher=nachher)
+        hand = rolle.get("von_hand", {})
+        if "zuletzt" in hand and hand["zuletzt"] <= druck["ende"][:10]:
+            del hand["zuletzt"]
 
     def _zurueckgeben(self, teil: Daten) -> None:
         """Der Rolle zurückgeben, was `teil` abgezogen hat.
@@ -633,5 +703,5 @@ class Lager:
 _BEFEHLE: dict[str, Callable[..., Any]] = {
     name: getattr(Lager, f"_{name}") for name in (
         "sorte_speichern", "sorte_loeschen", "rolle_neu", "rolle_loeschen", "rolle_status", "rolle_rest", "rolle_ort",
-        "notiz_neu", "notiz_loeschen", "teil_zuordnen", "teil_nicht", "ort_neu", "ort_umbenennen", "ort_loeschen")
+        "rolle_daten", "teil_zuordnen", "teil_nicht", "ort_neu", "ort_umbenennen", "ort_loeschen")
 }

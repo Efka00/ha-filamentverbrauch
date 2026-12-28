@@ -11,6 +11,7 @@ from uuid import uuid4
 from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from . import backup, fotos
@@ -39,7 +40,7 @@ class Bestand:
 
     async def async_laden(self) -> None:
         """Gespeicherten Bestand holen."""
-        self.lager = Lager(await self._store.async_load())
+        self.lager = Lager(await self._store.async_load(), dt_util.get_default_time_zone())
         await self.hass.async_add_executor_job(fotos.aufraeumen, self.fotos, self.lager.fotos())
 
     @callback

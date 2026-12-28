@@ -67,6 +67,19 @@ class Lesen(unittest.TestCase):
                            "zuordnung": "gemeldet", "slots": [{"slot": 3, "gramm": 100}]})
         self.assertEqual(638, l.daten["rollen"][0]["rest"])
 
+    def test_notizen_landen_im_kommentar(self):
+        l = modul("lager").Lager(backup.lesen(zippen()).daten)
+        self.assertEqual("03.10.2026: Läuft", l.daten["sorten"][0]["kommentar"])
+
+    def test_ab_build_19_mit_kommentar_und_daten_je_rolle(self):
+        d = mit(notes=[])
+        d["filaments"][0]["comment"] = "druckt gut"
+        d["spools"][0] |= {"firstUsed": "2026-11-05", "lastUsed": "2026-12-24"}
+        d["spools"][1] |= {"firstUsed": None, "lastUsed": "gestern"}
+        l = modul("lager").Lager(backup.lesen(zippen(d)).daten)
+        self.assertEqual(["druckt gut", ""], [s["kommentar"] for s in l.daten["sorten"]])
+        self.assertEqual([("2026-11-05", "2026-12-24"), (None, None), (None, None)], [(r["zuerst"], r["zuletzt"]) for r in l.daten["rollen"]])
+
     def test_foto_fehlt_im_zip(self):
         b = backup.lesen(zippen(fotos=()))
         self.assertIsNone(b.daten["sorten"][0]["foto"])

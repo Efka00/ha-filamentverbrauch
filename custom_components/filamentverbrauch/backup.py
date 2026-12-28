@@ -1,7 +1,7 @@
 """ZIP-Backup der App „Filament-Regal“ lesen. Ohne Home Assistant.
 
-Aufbau: `data.json` (Sorten, Rollen, Notizen) und `photos/<datei>`. Unklare
-Einträge werden behandelt wie in der App.
+Aufbau: `data.json` (Sorten, Rollen, bis Build 18 auch Notizen) und
+`photos/<datei>`. Unklare Einträge werden behandelt wie in der App.
 """
 
 from __future__ import annotations
@@ -21,8 +21,9 @@ STATUS = {"VOLL": lager.VOLL, "ANGEBROCHEN": lager.ANGEBROCHEN, "HALB_VOLL": lag
 GROESSTE_DATEI = 50 * 1024 * 1024
 FELDER = {"hersteller": "manufacturer", "linie": "productLine", "material": "material", "farbe": "colorName", "hex": "colorHex",
           "durchmesser": "diameter", "duese": "nozzleTemp", "bett": "bedTemp", "gewicht": "spoolWeight", "link": "buyUrl",
-          "foto": "photo", "nicht_mehr": "noRebuy"}
+          "foto": "photo", "nicht_mehr": "noRebuy", "kommentar": "comment"}
 OHNE_ANGABE = {"gewicht": None}
+BENUTZT = {"zuerst": "firstUsed", "zuletzt": "lastUsed"}
 
 
 class BackupFehler(Exception):
@@ -86,6 +87,9 @@ def _umrechnen(wurzel: dict[str, Any], fotos: dict[str, bytes]) -> Backup:
         tags.add(tag)
         rollen[o["id"]] = {"id": int(o["id"]), "sorte": o["filamentId"], "status": STATUS.get(o.get("status"), lager.VOLL),
                            "rest": None if rest is None else max(0, int(rest)), "slot": slot, "tag": tag, "angelegt": o.get("createdAt") or 0}
+        benutzt = lager.brauchbar({f: lager.ROLLE[f] for f in BENUTZT}, {f: o.get(feld) for f, feld in BENUTZT.items()})
+        if hand := {f: tag_ for f, tag_ in benutzt.items() if tag_}:
+            rollen[o["id"]]["von_hand"] = hand
 
     notizen: dict[int, dict[str, Any]] = {}
     for o in wurzel.get("notes") or []:

@@ -54,19 +54,15 @@ class Sorten(unittest.TestCase):
                 l.tun("sorte_speichern", {"sorte": {"id": s, **falsch}})
             self.assertEqual(vorher, repr(l.daten))
 
-    def test_loeschen_nimmt_rollen_und_notizen_mit(self):
+    def test_loeschen_nimmt_rollen_mit(self):
         l = bestand()
-        s = l.daten["sorten"][0]["id"]
-        l.tun("notiz_neu", {"sorte": s, "sterne": 4, "text": "gut"})
-        l.tun("sorte_loeschen", {"id": s})
-        self.assertEqual((2, 2, 0), (len(l.daten["sorten"]), len(l.daten["rollen"]), len(l.daten["notizen"])))
+        l.tun("sorte_loeschen", {"id": l.daten["sorten"][0]["id"]})
+        self.assertEqual((2, 2), (len(l.daten["sorten"]), len(l.daten["rollen"])))
 
     def test_unbekannte_befehle_und_nummern(self):
         l = bestand()
         for befehl, angaben in (("gibtsnicht", {}), ("rolle_status", {"id": 999, "status": "voll"}), ("rolle_status", {}), ("sorte_loeschen", {"id": 999}),
-                                ("rolle_status", {"id": rolle(l, "Rot")["id"], "status": "halbleer"}), ("rolle_neu", {"sorte": 999}),
-                                ("notiz_neu", {"sorte": l.daten["sorten"][0]["id"], "sterne": 6, "text": ""}),
-                                ("notiz_neu", {"sorte": l.daten["sorten"][0]["id"], "sterne": 0, "text": " "})):
+                                ("rolle_status", {"id": rolle(l, "Rot")["id"], "status": "halbleer"}), ("rolle_neu", {"sorte": 999})):
             with self.subTest(befehl), self.assertRaises(lager.LagerFehler):
                 l.tun(befehl, angaben)
 

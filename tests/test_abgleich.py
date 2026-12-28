@@ -68,14 +68,14 @@ class Regeln(unittest.TestCase):
         l = bestand()
         l.tun("sorte_loeschen", {"id": 1})
         l.abgleichen({"geaendert": {"sorten": [{"id": 1, "farbe": "Rosa"}], "rollen": [{"id": 3, "slot": 2}]},
-                      "neu": {"rollen": [{"id": GROSS, "sorte": 1, "status": "voll"}], "notizen": [{"id": GROSS, "sorte": 1, "sterne": 5, "text": ""}]},
+                      "neu": {"rollen": [{"id": GROSS, "sorte": 1, "status": "voll"}]},
                       "weg": {"rollen": [4], "sorten": [1]}})
-        self.assertEqual(([2], [5], [7]), tuple([x["id"] for x in l.daten[k]] for k in ("sorten", "rollen", "notizen")))
+        self.assertEqual(([2], [5]), tuple([x["id"] for x in l.daten[k]] for k in ("sorten", "rollen")))
 
     def test_geloeschte_sorte_nimmt_ihre_rollen_mit(self):
         l = bestand()
         l.abgleichen({"weg": {"sorten": [1]}})
-        self.assertEqual(([5], [7]), tuple([x["id"] for x in l.daten[k]] for k in ("rollen", "notizen")))
+        self.assertEqual([5], [x["id"] for x in l.daten["rollen"]])
         self.assertIsNone(l.daten["drucke"][0]["teile"][0]["rolle"])
 
     def test_unbrauchbares_wird_uebergangen_der_rest_kommt_an(self):
@@ -105,15 +105,8 @@ class Regeln(unittest.TestCase):
     def test_gleiche_nummer_fuer_etwas_anderes_beim_ersten_verbinden(self):
         # App und Seite haben getrennt voneinander dieselbe Nummer vergeben, der Bestand der App soll gelten.
         l = bestand()
-        l.abgleichen({"geaendert": {"rollen": [{"id": 3, "sorte": 2, "status": "voll"}, {"id": 5, "sorte": 99, "rest": 100}],
-                                    "notizen": [{"id": 6, "sorte": 2, "sterne": 1, "text": "anders"}, {"id": 99, "sterne": 1}]}})
+        l.abgleichen({"geaendert": {"rollen": [{"id": 3, "sorte": 2, "status": "voll"}, {"id": 5, "sorte": 99, "rest": 100}]}})
         self.assertEqual((2, "voll", 2, 100), (rolle(l, 3)["sorte"], rolle(l, 3)["status"], rolle(l, 5)["sorte"], rolle(l, 5)["rest"]))
-        self.assertEqual({"id": 6, "sorte": 2, "datum": 1790000000005, "sterne": 1, "text": "anders"}, l.daten["notizen"][0])
-
-    def test_lange_notiz_wird_gekuerzt_statt_verworfen(self):
-        l = bestand()
-        l.abgleichen({"neu": {"notizen": [{"id": GROSS, "sorte": 1, "sterne": 7, "text": "x" * 5000}]}})
-        self.assertEqual((0, 2000), (l.daten["notizen"][-1]["sterne"], len(l.daten["notizen"][-1]["text"])))
 
     def test_eigene_nummern_laufen_unabhaengig_von_denen_der_app(self):
         l = bestand()
