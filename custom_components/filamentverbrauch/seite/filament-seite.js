@@ -12,7 +12,9 @@ const tag = (d) => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', mon
 const uhr = (d) => new Date(d).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const name = (s) => `${s.hersteller} ${s.linie}`.trim();
 const knapp = (r) => rest(r) <= 250;
-const kauflink = (s) => (/^https?:\/\//i.test(s.link) ? s.link : null);
+const adresse = (text) => (/^https?:\/\//i.test(text) ? text : null);
+/** Ohne Link zur Sorte geht die Übersicht der Hersteller auf. */
+const DATENBANK = 'https://openfilamentdatabase.org/brands';
 
 // ------------------------------------------------------------------ Zeichen
 
@@ -31,6 +33,7 @@ const Z = {
   raus: 'M14 5h5v5M19 5l-8 8M17 14v5H5V7h5',
   kopie: 'M9 9h10v11H9zM5 15V4h10',
   handy: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+  pc: 'M4 5h16v11H4zM9 20h6M12 16v4',
   kiste: 'M4 9l2-5h12l2 5v11H4zM4 9h16M10 13h4',
   auf: 'M7 10l5 5l5-5',
 };
@@ -229,7 +232,8 @@ class FilamentSeite extends LitElement {
           ${repeat(liste, (e) => e.s.id, (e) => this.zeile(e))}
           ${liste.length ? nothing : html`<p class="nichts">${this.d.sorten.length ? 'Keine Sorte passt dazu. Ändere die Suche oder setze den Filter zurück.' : 'Noch keine Sorte da. Verbinde unten deine App oder leg eine neue Sorte an.'}</p>`}
           <div class="fuss"><button class="klein" @click=${this.orteOeffnen}>${zeichen(Z.kiste)}Lagerorte</button>
-          ${this.lager.darfVerwalten ? html`<button class="klein" @click=${this.appOeffnen}>${zeichen(Z.handy)}App verbinden</button>
+          ${this.lager.darfVerwalten ? html`<button class="klein" @click=${() => this.verbinden('app')}>${zeichen(Z.handy)}App verbinden</button>
+            <button class="klein" @click=${() => this.verbinden('orca')}>${zeichen(Z.pc)}OrcaSlicer verbinden</button>
             <button class="klein" @click=${() => (this.dialog = { art: 'backup' })}>${zeichen(Z.kopie)}Backup der App einspielen</button>
             ${this.d.backup ? html`<small>Zuletzt eingespielt: Backup vom ${tag(this.d.backup)}, ${uhr(this.d.backup)} Uhr</small>` : nothing}` : nothing}</div>
         </div>
@@ -267,7 +271,8 @@ class FilamentSeite extends LitElement {
       <div class="kopf">${this.feld(s, 'riesig')}
         <div class="wer"><h1>${s.farbe}</h1><p>${name(s)}</p></div>
         <div class="tasten"><button class="klein" @click=${() => (this.dialog = { art: 'sorte', sorte: s })}>${zeichen(Z.stift)}Bearbeiten</button>
-          ${kauflink(s) ? html`<a class="klein knopf" href=${s.link} target="_blank" rel="noopener noreferrer">${zeichen(Z.raus)}Kaufen</a>` : nothing}</div></div>
+          ${adresse(s.link) ? html`<a class="klein knopf" href=${s.link} target="_blank" rel="noopener noreferrer">${zeichen(Z.raus)}Kaufen</a>` : nothing}
+          <a class="klein knopf" href=${adresse(s.datenbank) ?? DATENBANK} target="_blank" rel="noopener noreferrer" title="Open Filament Database">${zeichen(Z.raus)}Datenbank</a></div></div>
       <p class="menge"><b>${menge(rollen)}</b> in ${rollen.length === 1 ? 'einer Rolle' : `${rollen.length} Rollen`}</p>
       <div class="rollen">${repeat(rollen, (r) => r.id, (r) => html`<div class=${classMap({ rolle: true, gemeint: r.id === this.rolle })}>
         ${this.balken(r, s)}
@@ -357,7 +362,7 @@ class FilamentSeite extends LitElement {
     const e = this.einkauf, leer = !e.kaufen.length && !e.bald.length && !e.wenig.length;
     const teil = (titel, hinweis, liste, grund) => liste.length ? html`<section><h2>${titel}</h2><p class="leise">${hinweis}</p>
       ${liste.map(({ s, rollen }) => html`<div class="posten">${this.feld(s)}<button class="wer text" @click=${() => this.zeige('regal', s.id)}><b>${s.farbe}</b><small>${name(s)}</small></button>
-        <span class="grund">${grund(s, rollen)}</span>${kauflink(s) ? html`<a class="klein knopf" href=${s.link} target="_blank" rel="noopener noreferrer">${zeichen(Z.raus)}Kaufen</a>` : nothing}</div>`)}</section>` : nothing;
+        <span class="grund">${grund(s, rollen)}</span>${adresse(s.link) ? html`<a class="klein knopf" href=${s.link} target="_blank" rel="noopener noreferrer">${zeichen(Z.raus)}Kaufen</a>` : nothing}</div>`)}</section>` : nothing;
     const uebrig = (_, rollen) => (rollen.length ? (menge(rollen).startsWith('Rest') ? menge(rollen) : `noch ${menge(rollen)}`) : 'keine Rolle');
     return html`<main class="seite schmal">
       ${leer ? html`<div class="leer"><p class="gross">Alles da</p><p class="leise">Hier landet, was fast leer ist oder unter dem Mindestbestand liegt.</p></div>` : html`
@@ -416,7 +421,7 @@ class FilamentSeite extends LitElement {
 
   zu() { this.dialog = null; if (this.hinweis && !this.hinweis.zurueck) this.hinweis = null; }
   dialogRahmen() {
-    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), app: () => this.dlgApp(), orte: () => this.dlgOrte(), daten: () => this.dlgDaten() }[this.dialog.art]();
+    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), verbinden: () => this.dlgVerbinden(), orte: () => this.dlgOrte(), daten: () => this.dlgDaten() }[this.dialog.art]();
     return html`<dialog @close=${this.zu} @click=${(e) => e.target.localName === 'dialog' && this.zu()} aria-label=${titel}>
       <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${!this.hinweis ? nothing : this.hinweis.zurueck ? html`<p role="status">${this.hinweis.text} <button class="text" @click=${this.rueckgaengig}>Rückgängig</button></p>` : html`<p class="rot" role="alert">${this.hinweis.text}</p>`}${inhalt}</div></dialog>`;
   }
@@ -444,8 +449,8 @@ class FilamentSeite extends LitElement {
       ${this.rollenwahl(this.d.rollen.filter((x) => x.status !== 'leer' && x.id !== t.rolle), (x) => this.tun('teil_zuordnen', { druck, teil, rolle: x.id }, `${g(t.gramm)} von ${this.sorteVon(x).farbe} abgezogen`))}` };
   }
   dlgSorte() {
-    const alt = this.dialog.sorte, w = this.dialog.werte ??= { ...(alt ?? { hersteller: '', linie: '', material: 'PLA', farbe: '', hex: '#e8711c', duese: 210, bett: 60, gewicht: 1000, durchmesser: 1.75, link: '', foto: null }) };
-    const feld = (k, titel, art = 'text', mehr = {}) => html`<label class=${mehr.breit ? 'breit' : ''}>${titel}<input id="s-${k}" type=${art} step=${mehr.schritt ?? nothing} ?required=${mehr.pflicht} list=${mehr.liste ?? nothing} .value=${live(String(w[k] ?? ''))}
+    const alt = this.dialog.sorte, w = this.dialog.werte ??= { ...(alt ?? { hersteller: '', linie: '', material: 'PLA', farbe: '', hex: '#e8711c', duese: 210, bett: 60, gewicht: 1000, durchmesser: 1.75, link: '', datenbank: '', foto: null }) };
+    const feld = (k, titel, art = 'text', mehr = {}) => html`<label class=${mehr.breit ? 'breit' : ''}>${titel}<input id="s-${k}" type=${art} step=${mehr.schritt ?? nothing} ?required=${mehr.pflicht} list=${mehr.liste ?? nothing} placeholder=${mehr.platz ?? nothing} .value=${live(String(w[k] ?? ''))}
       @input=${(e) => { w[k] = art === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; if (k === 'hex') this.requestUpdate(); }}></label>`;
     const bild = async (e) => {
       const datei = e.target.files[0];
@@ -466,6 +471,7 @@ class FilamentSeite extends LitElement {
       ${feld('hersteller', 'Hersteller', 'text', { pflicht: true, liste: 'hersteller' })}<datalist id="hersteller">${[...new Set(this.d.sorten.map((s) => s.hersteller))].map((h) => html`<option value=${h}></option>`)}</datalist>
       ${feld('linie', 'Produktlinie')}${feld('farbe', 'Farbname', 'text', { pflicht: true })}${feld('hex', 'Farbe', 'color')}${feld('material', 'Material', 'text', { pflicht: true })}${feld('durchmesser', 'Durchmesser (mm)', 'number', { schritt: '0.05' })}
       ${feld('duese', 'Düse (°C)', 'number')}${feld('bett', 'Bett (°C)', 'number')}${feld('gewicht', 'Volle Rolle (g)', 'number')}${feld('link', 'Kauflink', 'url', { breit: true })}
+      ${feld('datenbank', 'Link zur Open Filament Database', 'url', { breit: true, platz: `${DATENBANK}/…` })}
       <div class="tasten breit"><button class="haupt" ?disabled=${!!this.arbeitet}>${alt ? 'Speichern' : 'Anlegen'}</button><button type="button" class="text" @click=${this.zu}>Abbrechen</button>
         ${alt ? html`<button type="button" class="text rot rechts" @click=${() => { this.zu(); this.sorte = null; this.tun('sorte_loeschen', { id: alt.id }, `${alt.farbe} gelöscht`); }}>Sorte löschen</button>` : nothing}</div></form>` };
   }
@@ -518,26 +524,31 @@ class FilamentSeite extends LitElement {
   }
 
   /** Code gleich holen: Der Tipp auf den Link muss die App ohne Umweg öffnen. */
-  async appOeffnen() {
-    const dialog = this.dialog = { art: 'app', apps: [], code: '' };
-    try { dialog.code = await this.lager.appVerbinden(); } catch (e) { dialog.fehler = e?.message || 'Das hat nicht geklappt'; }
+  async verbinden(was) {
+    const dialog = this.dialog = { art: 'verbinden', was, apps: [], code: '' };
+    try { dialog.code = await this.lager.appVerbinden(was); } catch (e) { dialog.fehler = e?.message || 'Das hat nicht geklappt'; }
     while (this.dialog === dialog) {
-      const apps = await this.lager.apps().catch(() => dialog.apps);
+      const apps = await this.verbunden(was).catch(() => dialog.apps);
       if (apps.length > dialog.apps.length && dialog.geladen) dialog.neu = apps.find((a) => !dialog.apps.some((b) => b.id === a.id));
       Object.assign(dialog, { apps, geladen: true });
       this.requestUpdate();
       await new Promise((weiter) => setTimeout(weiter, 2500));
     }
   }
-  dlgApp() {
-    const dialog = this.dialog, { apps, code, neu, fehler, kopiert } = dialog;
+  async verbunden(was) { return (await this.lager.apps()).filter((a) => a.art === was); }
+  dlgVerbinden() {
+    const dialog = this.dialog, { was, apps, code, neu, fehler, kopiert } = dialog;
     const kopieren = async () => { try { await navigator.clipboard.writeText(code); dialog.kopiert = 'ja'; } catch { dialog.kopiert = 'nein'; } this.requestUpdate(); };
-    const trennen = async (a) => { await this.versuche(() => this.lager.appTrennen(a.id)); dialog.apps = await this.lager.apps(); dialog.neu = null; this.requestUpdate(); };
-    return { titel: 'App verbinden', inhalt: html`
-      ${neu ? html`<p role="status"><b>${neu.name ?? 'Die App'} ist verbunden.</b></p>` : fehler ? html`<p class="rot" role="alert">${fehler}</p>` : html`<p>Die App „Filament-Regal“ und diese Seite haben danach denselben Bestand. Öffne diese Seite auf dem Handy mit der App und tipp hier:</p>
+    const trennen = async (a) => { await this.versuche(() => this.lager.appTrennen(a.id)); dialog.apps = await this.verbunden(was); dialog.neu = null; this.requestUpdate(); };
+    const kopierknopf = (klasse) => html`<button class=${klasse} ?disabled=${!code} @click=${kopieren}>${kopiert === 'ja' ? 'Kopiert' : 'Code kopieren'}</button>`;
+    const vonhand = kopiert === 'nein' ? html`<p><input class="code" readonly aria-label="Code" .value=${code} @focus=${(e) => e.target.select()}></p>` : nothing;
+    return { titel: was === 'orca' ? 'OrcaSlicer verbinden' : 'App verbinden', inhalt: html`
+      ${neu ? html`<p role="status"><b>${neu.name ?? 'Die App'} ist verbunden.</b></p>` : fehler ? html`<p class="rot" role="alert">${fehler}</p>` : was === 'orca' ? html`<p>Das Plugin „Filament-Regal“ in OrcaSlicer holt danach Farbe, Material und Rest der fünf Slots von hier. Das geht nur im Heimnetz.</p>
+        <p>Füge den Code in OrcaSlicer unter „Plugins“ → „Filament-Regal“ → „Konfiguration“ ein und speichere.</p>
+        <div class="tasten">${kopierknopf('haupt')}</div>${vonhand}
+        <p class="leise">Der Code gilt eine Stunde. Er öffnet nur die Slots und kann nichts ändern.</p>` : html`<p>Die App „Filament-Regal“ und diese Seite haben danach denselben Bestand. Öffne diese Seite auf dem Handy mit der App und tipp hier:</p>
         <div class="tasten"><a class=${classMap({ haupt: true, knopf: true, aus: !code })} href=${code || nothing}>In der App öffnen</a>
-          <button ?disabled=${!code} @click=${kopieren}>${kopiert === 'ja' ? 'Kopiert' : 'Code kopieren'}</button></div>
-        ${kopiert === 'nein' ? html`<p><input class="code" readonly aria-label="Code" .value=${code} @focus=${(e) => e.target.select()}></p>` : nothing}
+          ${kopierknopf('')}</div>${vonhand}
         <p class="leise">Passiert beim Tippen nichts, kopiere den Code und füge ihn in der App unter „Mehr“ → „Home Assistant“ ein. Er gilt eine Stunde und nur für eine App. Gib ihn nicht weiter.</p>`}
       ${apps.length ? html`<h3>Verbunden</h3>${apps.map((a) => html`<div class="posten"><span class="wer"><b>${a.name ?? 'App'}</b><small>zuletzt ${tag(a.zuletzt)}, ${uhr(a.zuletzt)} Uhr</small></span>
         <button class="klein" @click=${() => trennen(a)}>Trennen</button></div>`)}` : nothing}` };

@@ -54,6 +54,32 @@ class Sorten(unittest.TestCase):
                 l.tun("sorte_speichern", {"sorte": {"id": s, **falsch}})
             self.assertEqual(vorher, repr(l.daten))
 
+    def test_link_zur_datenbank(self):
+        l = bestand()
+        self.assertEqual("", l.daten["sorten"][0]["datenbank"])
+        nummer = l.daten["sorten"][0]["id"]
+        l.tun("sorte_speichern", {"sorte": {"id": nummer, "datenbank": "https://example.org/muster/rot%2B"}})
+        self.assertEqual("https://example.org/muster/rot%2B", l.daten["sorten"][0]["datenbank"])
+        with self.assertRaises(lager.LagerFehler) as fehler:
+            l.tun("sorte_speichern", {"sorte": {"id": nummer, "datenbank": "javascript:alert(1)"}})
+        self.assertIn("Datenbank", str(fehler.exception))
+
+    def test_bestand_von_frueher_bekommt_das_feld(self):
+        alt = bestand().daten
+        for s in alt["sorten"]:
+            del s["datenbank"]
+        self.assertEqual({""}, {s["datenbank"] for s in lager.Lager(alt).daten["sorten"]})
+
+    def test_link_zur_datenbank_bleibt_beim_backup(self):
+        l = bestand()
+        rot, blau, _ = l.daten["sorten"]
+        for s in (rot, blau):
+            l.tun("sorte_speichern", {"sorte": {"id": s["id"], "datenbank": f"https://example.org/{s['farbe']}"}})
+        neu = [{k: w for k, w in s.items() if k != "datenbank"} for s in (rot, {**blau, "farbe": "Grün"})]
+        l.ersetzen({"sorten": neu, "rollen": [], "notizen": [], "drucke": [], "naechste": 10, "backup": 1})
+        # Dieselbe Nummer mit einer anderen Farbe ist eine andere Sorte.
+        self.assertEqual(["https://example.org/Rot", ""], [s["datenbank"] for s in l.daten["sorten"]])
+
     def test_loeschen_nimmt_rollen_mit(self):
         l = bestand()
         l.tun("sorte_loeschen", {"id": l.daten["sorten"][0]["id"]})
@@ -105,6 +131,40 @@ class Rollen(unittest.TestCase):
         for slot in (0, 6, "1", True):
             with self.subTest(slot), self.assertRaises(lager.LagerFehler):
                 l.tun("rolle_ort", {"id": rolle(l, "Rot")["id"], "slot": slot})
+
+
+class FuerOrca(unittest.TestCase):
+    """Was OrcaSlicer bekommt: nur, was in den Slots steckt."""
+
+    def test_nur_die_slots_der_reihe_nach(self):
+        l = bestand()
+        gelb = rolle(l, "Gelb")
+        l.tun("sorte_speichern", {"sorte": {"id": gelb["sorte"], "linie": "PLA+", "material": "PETG"}})
+        l.tun("rolle_ort", {"id": rolle(l, "Rot")["id"], "slot": 5})
+        l.tun("rolle_rest", {"id": gelb["id"], "rest": 389})
+        gemeinsam = {"manufacturer": "Muster", "colorHex": "#112233"}
+        self.assertEqual([
+            {"slot": 3, **gemeinsam, "productLine": "PLA+", "material": "PETG", "colorName": "Gelb", "remaining": 389, "estimated": False},
+            {"slot": 5, **gemeinsam, "productLine": "", "material": "PLA", "colorName": "Rot", "remaining": 1000, "estimated": False},
+        ], l.fuer_orca())
+
+    def test_rest_aus_dem_status_ist_geschaetzt(self):
+        l = bestand()
+        nummer = rolle(l, "Rot")["id"]
+        for status, erwartet in (("fast_leer", (150, True)), ("halb", (500, True)), ("angebrochen", (800, True)), ("voll", (1000, False))):
+            l.tun("rolle_status", {"id": nummer, "status": status})
+            slot = l.fuer_orca()[0]
+            self.assertEqual(erwartet, (slot["remaining"], slot["estimated"]), status)
+
+    def test_ohne_restmenge_gilt_die_zum_status(self):
+        l = bestand()
+        l.daten["rollen"][0].update(rest=None, status="halb")
+        self.assertEqual((500, True), tuple(l.fuer_orca()[0][k] for k in ("remaining", "estimated")))
+        l.tun("rolle_status", {"id": l.daten["rollen"][0]["id"], "status": "fast_leer"})
+        l.tun("rolle_status", {"id": l.daten["rollen"][0]["id"], "status": "nachkaufen"})
+        self.assertEqual((150, True), tuple(l.fuer_orca()[0][k] for k in ("remaining", "estimated")))
+        l.daten["rollen"][0].update(rest=None)
+        self.assertEqual((None, True), tuple(l.fuer_orca()[0][k] for k in ("remaining", "estimated")))
 
 
 class Rueckgaengig(unittest.TestCase):

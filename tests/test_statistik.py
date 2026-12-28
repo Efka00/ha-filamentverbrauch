@@ -118,7 +118,7 @@ class Update(unittest.TestCase):
 class Abgleich(unittest.TestCase):
     def test_die_app_bekommt_nur_ihren_teil(self):
         l = bestand()
-        self.assertEqual({"sorten", "rollen", "notizen", "drucke", "naechste", "backup"}, set(l.fuer_app()))
+        self.assertEqual({"sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup"}, set(l.fuer_app()))
 
 
 if __name__ == "__main__":

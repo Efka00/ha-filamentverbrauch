@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.loader import async_get_integration
 
 from . import fotos
-from .app import APPS
+from .app import APP, APPS, ARTEN
 from .bestand import BESTAND
 from .const import DOMAIN
 from .lager import LagerFehler
@@ -140,16 +140,17 @@ async def _einspielen(hass: HomeAssistant, verbindung: websocket_api.ActiveConne
 @websocket_api.async_response
 @_mit_antwort
 async def _apps(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection, msg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Verbundene Apps, ohne den noch offenen Code."""
-    return [{"id": a["id"], "name": a["name"], "zuletzt": a["zuletzt"]} for a in hass.data[APPS].apps if a["zuletzt"]]
+    """Was verbunden ist, ohne den noch offenen Code."""
+    return [{f: a[f] for f in ("id", "art", "name", "zuletzt")} for a in hass.data[APPS].apps if a["zuletzt"]]
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/app_verbinden"})
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/app_verbinden", vol.Optional("art", default=APP): vol.In(ARTEN)})
 @websocket_api.require_admin
 @websocket_api.async_response
 @_mit_antwort
 async def _app_verbinden(hass: HomeAssistant, verbindung: websocket_api.ActiveConnection, msg: dict[str, Any]) -> str:
-    return await hass.data[APPS].async_verbinden()
+    return await hass.data[APPS].async_verbinden(msg["art"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/app_trennen", vol.Required("app"): str})

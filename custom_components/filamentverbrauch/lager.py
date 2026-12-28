@@ -64,9 +64,9 @@ def leer() -> Daten:
             "orte": [], "verbrauch": [], "fruehere": []}
 
 
-FUER_DIE_APP = ("sorten", "rollen", "notizen", "drucke", "naechste", "backup")
-NUR_HIER = ("lager", "von_hand")
-"""Angaben an der Rolle, die die App nicht bekommt."""
+FUER_DIE_APP = ("sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup")
+NICHT_IM_BACKUP = ("lager", "von_hand")
+"""Angaben an der Rolle, die im Backup der App fehlen."""
 
 
 def naechste(nummern: Iterable[int]) -> int:
@@ -144,7 +144,9 @@ SORTE: dict[str, tuple[str, Any, Callable[[Any], Any]]] = {
     "nicht_mehr": ("Nicht mehr kaufen", False, _schalter),
     "min_voll": ("Mindestbestand", 0, _zahl(0, MIN_VOLL_MAX)),
     "kommentar": ("Kommentar", "", _text(LAENGE["kommentar"])),
+    "datenbank": ("Link zur Datenbank", "", _muster(r"https?://\S{1,2000}")),
 }
+"""`datenbank` gibt es nur auf der Seite, die App kennt den Link nicht."""
 
 
 def _aus(erlaubt: tuple[str, ...]) -> Callable[[Any], str]:
@@ -230,6 +232,11 @@ def sorte_pruefen(angaben: Daten) -> Daten:
     return fertig
 
 
+def _erkennung(sorte: Daten) -> tuple[Any, ...]:
+    """Woran sich eine Sorte im Backup wiedererkennen lässt. Die Nummer allein kann inzwischen eine andere haben."""
+    return tuple(sorte[f] for f in ("id", "hersteller", "linie", "farbe"))
+
+
 # Rechnen
 
 
@@ -287,7 +294,7 @@ class Lager:
     def ersetzen(self, daten: Daten) -> None:
         """Ganzen Bestand austauschen (Backup)."""
         def los() -> None:
-            # Nummern steigen weiter, sonst träfe „Rückgängig“ die falschen. Lagerorte und Statistik kennt nur diese Seite.
+            # Nummern steigen weiter, sonst träfe „Rückgängig“ die falschen. Was im Backup fehlt, bleibt, wie es hier ist.
             alt = self.daten
             self.daten = {**alt, **daten, "naechste": max(daten["naechste"], alt["naechste"])}
             vorher = {(r["id"], r["sorte"]): r for r in alt["rollen"]}
@@ -295,7 +302,10 @@ class Lager:
             for rolle in self.daten["rollen"]:
                 if gleiche := vorher.get((rolle["id"], rolle["sorte"])):
                     geblieben.add(rolle["id"])
-                    rolle.update({f: gleiche[f] for f in NUR_HIER if f in gleiche and f not in rolle})
+                    rolle.update({f: gleiche[f] for f in NICHT_IM_BACKUP if f in gleiche and f not in rolle})
+            links = {_erkennung(s): s["datenbank"] for s in alt["sorten"]}
+            for sorte in self.daten["sorten"]:
+                sorte.setdefault("datenbank", links.get(_erkennung(sorte), ""))
             for v in self.daten["verbrauch"]:
                 if v["rolle"] not in geblieben:
                     v["rolle"] = None
@@ -401,9 +411,25 @@ class Lager:
     # Nachschlagen
 
     def fuer_app(self) -> Daten:
-        """Was die App bekommt. Lagerorte und Statistik kennt sie nicht."""
+        """Was die App bekommt. Statistik und Links zur Datenbank kennt sie nicht."""
         return {**{k: self.daten[k] for k in FUER_DIE_APP},
-                "rollen": [{k: w for k, w in r.items() if k not in NUR_HIER} for r in self.daten["rollen"]]}
+                "sorten": [{k: w for k, w in s.items() if k != "datenbank"} for s in self.daten["sorten"]],
+                "rollen": [{**{k: w for k, w in r.items() if k != "von_hand"}, "lager": r.get("lager")} for r in self.daten["rollen"]]}
+
+    def fuer_orca(self) -> list[Daten]:
+        """Was in den Slots steckt, im Format der Slot-Datei der App, dazu der Rest in g.
+
+        Ist der Rest einer der Werte, die der Status setzt, gilt er als
+        geschätzt. „Voll“ zählt nicht dazu, da stimmt er.
+        """
+        sorten = {s["id"]: s for s in self.daten["sorten"]}
+        felder = {"manufacturer": "hersteller", "productLine": "linie", "material": "material", "colorName": "farbe", "colorHex": "hex"}
+        slots = []
+        for rolle in sorted((r for r in self.daten["rollen"] if r["slot"]), key=lambda r: r["slot"]):
+            rest = VORGABE[rolle["status"]] if rolle["rest"] is None else rolle["rest"]
+            slots.append({"slot": rolle["slot"], **{k: sorten[rolle["sorte"]][f] for k, f in felder.items()},
+                          "remaining": rest, "estimated": rest in VORGABE.values() and rest != VORGABE[VOLL]})
+        return slots
 
     def fotos(self) -> set[str]:
         """Alle Fotos, die noch gebraucht werden, auch für „Rückgängig“."""
@@ -456,6 +482,7 @@ class Lager:
         """
         for sorte in self.daten["sorten"]:
             sorte.setdefault("kommentar", "")
+            sorte.setdefault("datenbank", "")
         for notiz in sorted(self.daten["notizen"], key=lambda n: (n["datum"], n["id"])):
             self._notiz_anhaengen(notiz)
         self.daten["notizen"] = []
@@ -537,10 +564,7 @@ class Lager:
         """
         rolle = self._finde("rollen", id, "Die Rolle")
         if "lager" in mehr:
-            if (lager := mehr.pop("lager")) is None:
-                rolle.pop("lager", None)
-            else:
-                rolle["lager"] = self._finde("orte", lager, "Den Lagerort")["id"]
+            self._hinlegen(rolle, mehr.pop("lager"))
         if mehr:
             raise TypeError
         if slot is not None and (not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= SLOTS):
@@ -556,6 +580,13 @@ class Lager:
         rolle["slot"] = slot
 
     # Lagerorte. Ohne Eintrag liegt eine Rolle im Regal, das gibt es immer.
+
+    def _hinlegen(self, rolle: Daten, ort: Any) -> None:
+        """Lagerort der Rolle ändern, None ist das Regal."""
+        if ort is None:
+            rolle.pop("lager", None)
+        else:
+            rolle["lager"] = self._finde("orte", ort, "Den Lagerort")["id"]
 
     def _ort_name(self, name: Any, eigener: int | None = None) -> str:
         try:
@@ -606,6 +637,10 @@ class Lager:
                 continue
             angaben = brauchbar(ROLLE, e)
             self._rolle_aendern(rolle, {**angaben, "sorte": self._sorte_oder(e, rolle)})
+            # Einen Ort, den es hier nicht (mehr) gibt, übergehen: Dann liegt sie, wo sie lag.
+            ort = brauchbar({"lager": _zahl(1, 2**53, leer_erlaubt=True)}, e)
+            if ort and (ort["lager"] is None or self._suche("orte", ort["lager"])):
+                self._hinlegen(rolle, ort["lager"])
             for feld, rollen in umgelegt.items():
                 if feld in angaben:
                     rollen.append(rolle)

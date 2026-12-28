@@ -108,7 +108,7 @@ def _sorte(o: dict[str, Any], fotos: dict[str, bytes]) -> dict[str, Any]:
     """Felder übernehmen; was nicht passt, bekommt die Vorgabe."""
     sorte: dict[str, Any] = {"id": int(o["id"])}
     for feld, (_, vorgabe, pruefen) in lager.SORTE.items():
-        if feld == "min_voll":
+        if feld not in FELDER:
             continue
         wert = o.get(FELDER[feld], OHNE_ANGABE.get(feld, vorgabe))
         if feld == "link":

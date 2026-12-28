@@ -1,7 +1,8 @@
-"""Zugang für die Android-App „Filament-Regal“: Schlüssel, Abgleich, Fotos.
+"""Zugang für die Android-App „Filament-Regal“ und für OrcaSlicer.
 
-Die App meldet sich mit einem eigenen Schlüssel an, der nur hier gilt. Sie
-bekommt keinen Zugang zu Home Assistant.
+Beide melden sich mit einem eigenen Schlüssel an, der nur hier gilt. Sie
+bekommen keinen Zugang zu Home Assistant. Die App gleicht den Bestand ab,
+OrcaSlicer darf nur lesen, was in den Slots steckt.
 """
 
 from __future__ import annotations
@@ -29,10 +30,12 @@ from .lager import FOTONAME, LagerFehler, jetzt
 CODE_GILT = 60 * 60 * 1000
 """ms. So lange lässt sich ein neuer Code zum ersten Mal benutzen."""
 FORMAT = 1
+APP, ORCA = ARTEN = ("app", "orca")
+"""Wofür ein Schlüssel gilt. Die von früher ohne Angabe sind für die App."""
 
 
 class Apps:
-    """Die verbundenen Apps. Gespeichert ist nur die Prüfsumme des Schlüssels."""
+    """Die verbundenen Programme. Gespeichert ist nur die Prüfsumme des Schlüssels."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
@@ -41,20 +44,29 @@ class Apps:
 
     async def async_laden(self) -> None:
         """Gespeicherte Zugänge holen."""
-        self.apps = await self._store.async_load() or []
+        self.apps = [{"art": APP, **a} for a in await self._store.async_load() or []]
 
-    async def async_verbinden(self) -> str:
-        """Neuen Zugang anlegen, liefert den Code für die App. Ein alter, unbenutzter Code gilt nicht mehr."""
-        try:
-            adresse = get_url(self.hass, allow_internal=False, allow_ip=False, require_ssl=True, prefer_cloud=True)
-        except NoURLAvailableError as err:
-            raise LagerFehler("Home Assistant ist von außen nicht über https erreichbar. "
-                              "Schalte dafür den Fernzugriff von Home Assistant Cloud ein") from err
+    async def async_verbinden(self, art: str = APP) -> str:
+        """Neuen Zugang anlegen, liefert den Code dafür. Ein alter, unbenutzter Code derselben Art gilt nicht mehr."""
+        adresse = self._adresse(art)
         schluessel = secrets.token_urlsafe(32)
-        self.apps = [a for a in self.apps if a["zuletzt"]]
-        self.apps.append({"id": uuid4().hex, "name": None, "pruefsumme": _pruefsumme(schluessel), "angelegt": jetzt(), "zuletzt": None})
+        self.apps = [a for a in self.apps if a["zuletzt"] or a["art"] != art]
+        self.apps.append({"id": uuid4().hex, "art": art, "name": None, "pruefsumme": _pruefsumme(schluessel),
+                          "angelegt": jetzt(), "zuletzt": None})
         await self._store.async_save(self.apps)
-        return "filamentregal://verbinden?" + urlencode({"adresse": adresse, "schluessel": schluessel})
+        return f"filamentregal://{ZIEL[art]}?" + urlencode({"adresse": adresse, "schluessel": schluessel})
+
+    def _adresse(self, art: str) -> str:
+        """Die App ist auch unterwegs, OrcaSlicer nur im Heimnetz."""
+        try:
+            if art == ORCA:
+                return get_url(self.hass, allow_external=False, allow_cloud=False)
+            return get_url(self.hass, allow_internal=False, allow_ip=False, require_ssl=True, prefer_cloud=True)
+        except NoURLAvailableError as err:
+            raise LagerFehler(
+                "Home Assistant kennt seine Adresse im Heimnetz nicht. Trag sie unter „Einstellungen“ → „System“ → „Netzwerk“ ein"
+                if art == ORCA else "Home Assistant ist von außen nicht über https erreichbar. "
+                "Schalte dafür den Fernzugriff von Home Assistant Cloud ein") from err
 
     async def async_trennen(self, nummer: str) -> None:
         """Zugang sperren."""
@@ -62,12 +74,12 @@ class Apps:
         await self._store.async_save(self.apps)
 
     @callback
-    def anmelden(self, request: web.Request) -> dict[str, Any] | None:
-        """Zugang zum Schlüssel einer Anfrage, None wenn er nicht (mehr) gilt."""
-        art, _, schluessel = request.headers.get("Authorization", "").partition(" ")
+    def anmelden(self, request: web.Request, art: str) -> dict[str, Any] | None:
+        """Zugang zum Schlüssel einer Anfrage, None wenn er dafür nicht (mehr) gilt."""
+        verfahren, _, schluessel = request.headers.get("Authorization", "").partition(" ")
         pruefsumme = _pruefsumme(schluessel)
         for app in self.apps:
-            if art == "Bearer" and secrets.compare_digest(app["pruefsumme"], pruefsumme):
+            if verfahren == "Bearer" and app["art"] == art and secrets.compare_digest(app["pruefsumme"], pruefsumme):
                 if app["zuletzt"] is None and jetzt() - app["angelegt"] > CODE_GILT:
                     return None
                 return app
@@ -84,6 +96,8 @@ class Apps:
 
 
 APPS: HassKey[Apps] = HassKey(f"{DOMAIN}.apps")
+ZIEL = {APP: "verbinden", ORCA: "orca"}
+"""Woran App und Plugin erkennen, dass der Code für sie ist."""
 
 
 def _pruefsumme(schluessel: str) -> str:
@@ -98,9 +112,10 @@ class _AppView(HomeAssistantView):
     """
 
     requires_auth = False
+    art = APP
 
     def _anmelden(self, request: web.Request) -> dict[str, Any] | None:
-        return request.app[KEY_HASS].data[APPS].anmelden(request)
+        return request.app[KEY_HASS].data[APPS].anmelden(request, self.art)
 
     def _abgelehnt(self) -> web.Response:
         return self.json_message("Der Schlüssel gilt nicht (mehr)", HTTPStatus.UNAUTHORIZED)
@@ -158,9 +173,25 @@ class AppFotoView(_AppView):
         return self.json({})
 
 
+class OrcaView(_AppView):
+    """Was in den Slots steckt, für das Plugin in OrcaSlicer. Nur lesen."""
+
+    url = f"/api/{DOMAIN}/orca/slots"
+    name = f"api:{DOMAIN}:orca:slots"
+    art = ORCA
+
+    async def get(self, request: web.Request) -> web.Response:
+        """Dasselbe Format wie die Slot-Datei der App, dazu der Rest."""
+        if (app := self._anmelden(request)) is None:
+            return self._abgelehnt()
+        hass = request.app[KEY_HASS]
+        hass.data[APPS].gesehen(app, "OrcaSlicer")
+        return self.json({"filamentRegalSlots": 1, "slots": hass.data[BESTAND].lager.fuer_orca()})
+
+
 async def async_vorbereiten(hass: HomeAssistant) -> None:
     """Zugänge laden und Adressen anlegen. Einmal je Start."""
     apps = hass.data[APPS] = Apps(hass)
     await apps.async_laden()
-    hass.http.register_view(AbgleichView)
-    hass.http.register_view(AppFotoView)
+    for view in (AbgleichView, AppFotoView, OrcaView):
+        hass.http.register_view(view)

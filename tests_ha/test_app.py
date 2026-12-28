@@ -115,7 +115,7 @@ async def test_liste_und_trennen(hass, seite, handy, hass_storage):  # noqa: F81
     assert (await seite("apps"))["result"]["ergebnis"] == []
     await handy.abgleich()
     [eintrag] = (await seite("apps"))["result"]["ergebnis"]
-    assert eintrag["name"] == "Testhandy" and eintrag["zuletzt"] and set(eintrag) == {"id", "name", "zuletzt"}
+    assert eintrag["name"] == "Testhandy" and eintrag["zuletzt"] and set(eintrag) == {"id", "art", "name", "zuletzt"}
     assert handy.schluessel not in str(hass_storage[f"{DOMAIN}.apps"])
     await seite("app_trennen", app=eintrag["id"])
     assert "Schlüssel" in await handy.abgleich(status=401)
@@ -161,3 +161,13 @@ async def test_unlesbare_anfragen(hass, seite, handy):  # noqa: F811
         r = await handy.client.post(ABGLEICH, headers=handy.kopf, data=inhalt)
         assert r.status == 400, inhalt
     assert hass.data[BESTAND].lager.daten == vorher
+
+
+async def test_app_von_vor_0_4_2_bleibt_verbunden(hass, seite, handy, hass_client_no_auth):  # noqa: F811
+    await handy.abgleich()
+    alt = [{f: w for f, w in a.items() if f != "art"} for a in hass.data[app.APPS].apps]
+    await hass.data[app.APPS]._store.async_save(alt)
+    hass.data[app.APPS] = neu = app.Apps(hass)
+    await neu.async_laden()
+    await handy.abgleich()
+    assert (await seite("apps"))["result"]["ergebnis"][0]["art"] == "app"

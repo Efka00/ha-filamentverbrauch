@@ -123,7 +123,7 @@ class AppUndBackup(unittest.TestCase):
         l = bestand()
         l.tun("rolle_daten", {"id": 3, "zuerst": "2026-11-05"})
         l.tun("rolle_ort", {"id": 3, "slot": None, "lager": l.tun("ort_neu", {"name": "Keller"})})
-        self.assertEqual({"id", "sorte", "status", "rest", "slot", "tag", "angelegt", "zuerst", "zuletzt"}, set(l.fuer_app()["rollen"][0]))
+        self.assertEqual({"id", "sorte", "status", "rest", "slot", "tag", "lager", "angelegt", "zuerst", "zuletzt"}, set(l.fuer_app()["rollen"][0]))
 
     def test_backup_ohne_daten_laesst_sie_an_derselben_rolle(self):
         l = bestand()

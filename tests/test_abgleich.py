@@ -86,8 +86,39 @@ class Regeln(unittest.TestCase):
         s = sorte(l, 1)
         self.assertEqual(("Rot", "#C8102E", 215, 70, 100), (s["farbe"], s["hex"], s["duese"], s["bett"], len(s["hersteller"])))
         self.assertNotIn("gibtsnicht", s)
-        self.assertEqual(BEISPIEL["daten"]["rollen"][0], rolle(l, 3))
+        self.assertEqual(BEISPIEL["daten"]["rollen"][0], next(r for r in l.fuer_app()["rollen"] if r["id"] == 3))
         self.assertEqual(("leer", 150), (rolle(l, 5)["status"], rolle(l, 5)["rest"]))
+
+    def test_lagerort_aus_der_app(self):
+        l = bestand()
+        l.abgleichen({"geaendert": {"rollen": [{"id": 3, "lager": 7}, {"id": 4, "lager": 6}]}})
+        self.assertEqual((7, 3, 6), (rolle(l, 3)["lager"], rolle(l, 3)["slot"], rolle(l, 4)["lager"]))
+        l.abgleichen({"geaendert": {"rollen": [{"id": 4, "lager": None}]}})
+        self.assertNotIn("lager", rolle(l, 4))
+
+    def test_lagerort_den_es_nicht_gibt_aendert_nichts(self):
+        # In Home Assistant entfernt, während die App ohne Netz war. 3 ist hier eine Rolle, kein Ort.
+        l = bestand()
+        for unbekannt in (99, 3, "6", 6.5, True, {}):
+            l.abgleichen({"geaendert": {"rollen": [{"id": 3, "lager": unbekannt}, {"id": 4, "lager": unbekannt}]}})
+            self.assertEqual((6, None), (rolle(l, 3)["lager"], rolle(l, 4).get("lager")), unbekannt)
+
+    def test_orte_selbst_aendert_die_app_nicht(self):
+        l = bestand()
+        l.abgleichen({"neu": {"orte": [{"id": GROSS, "name": "Neu"}]}, "geaendert": {"orte": [{"id": 6, "name": "Anders"}]}, "weg": {"orte": [6]}})
+        self.assertEqual(BEISPIEL["daten"]["orte"], l.daten["orte"])
+
+    def test_app_bis_build_19_ohne_lagerorte_aendert_sie_nicht(self):
+        l = bestand()
+        l.abgleichen({"geaendert": {"rollen": [{"id": 3, "slot": None}]}})
+        self.assertEqual((None, 6), (rolle(l, 3)["slot"], rolle(l, 3)["lager"]))
+
+    def test_link_zur_datenbank_bleibt_auf_der_seite(self):
+        l = bestand()
+        l.tun("sorte_speichern", {"sorte": {"id": 1, "datenbank": "https://example.org/rot"}})
+        self.assertNotIn("datenbank", l.fuer_app()["sorten"][0])
+        l.abgleichen(deepcopy(BEISPIEL["aenderungen"]))
+        self.assertEqual("https://example.org/rot", sorte(l, 1)["datenbank"])
 
     def test_kauflink_aus_gemischtem_text(self):
         l = bestand()

@@ -59,8 +59,8 @@ class Lager {
   get darfVerwalten() { return this.hass.user?.is_admin; }
 
   async apps() { return (await this.#fragen('apps')).ergebnis; }
-  /** Code für eine neue App, als Adresse, die sie öffnet. */
-  async appVerbinden() { return (await this.#fragen('app_verbinden')).ergebnis; }
+  /** Code für eine neue App („app“, als Adresse, die sie öffnet) oder für OrcaSlicer („orca“). */
+  async appVerbinden(art) { return (await this.#fragen('app_verbinden', { art })).ergebnis; }
   async appTrennen(app) { await this.#fragen('app_trennen', { app }); }
 
   /** Adresse eines Fotos. Beim ersten Mal noch leer, danach kommt eine Meldung. */

@@ -61,7 +61,7 @@ class Orte(unittest.TestCase):
         self.l.tun("ort_loeschen", {"id": self.keller})
         self.assertEqual(((None, None), (None, self.box)), (wo(self.l, 3), wo(self.l, 4)))
 
-    def test_app_und_backup_wissen_nichts_davon_und_aendern_nichts(self):
+    def test_alte_app_und_backup_wissen_nichts_davon_und_aendern_nichts(self):
         self.l.tun("rolle_ort", {"id": 3, "slot": None, "lager": self.keller})
         self.l.abgleichen({"geaendert": {"rollen": [{"id": 3, "slot": 2}, {"id": 4, "slot": None}]}})
         self.assertEqual((2, self.keller), wo(self.l, 3))

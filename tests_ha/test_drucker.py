@@ -79,3 +79,11 @@ async def test_datei_fehlt(zugriff):
 async def test_datei_ohne_gramm(zugriff, drucker):
     drucker.stick["/usb/A.GCO"] = b"G28\n"
     assert await zugriff.datei("/usb/A.GCO") is None
+
+
+async def test_home_assistant_faehrt_herunter(sitzung, zugriff):
+    """Die gemeinsame Sitzung ist dann schon zu, das ist kein Fehler fürs Protokoll."""
+    await zugriff.status()
+    await sitzung.close()
+    with pytest.raises(d.NichtErreichbar):
+        await zugriff.status()

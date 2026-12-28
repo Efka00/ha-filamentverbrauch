@@ -117,6 +117,10 @@ class Drucker:
                 antwort.release()
         except (aiohttp.ClientError, TimeoutError, OSError) as err:
             raise NichtErreichbar(str(err) or type(err).__name__) from err
+        except RuntimeError as err:
+            if not self._sitzung.closed:
+                raise
+            raise NichtErreichbar("Home Assistant fährt herunter") from err
 
     def _neue_kennung(self, antwort: aiohttp.ClientResponse) -> None:
         kopf = antwort.headers.get("WWW-Authenticate", "")

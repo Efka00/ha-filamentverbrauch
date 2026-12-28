@@ -5,9 +5,13 @@
   {"id": 2, "hersteller": "Muster", "linie": "", "material": "PETG", "farbe": "Blau", "hex": "#1E4FBF", "durchmesser": 2.85, "duese": null, "bett": null, "gewicht": null, "link": "", "foto": null, "nicht_mehr": true, "min_voll": 0, "angelegt": 1790000000001, "kommentar": "28.12.2026: zieht Fäden\nbei 230 °C"}
 ],
 "rollen": [
-  {"id": 3, "sorte": 1, "status": "halb", "rest": 438, "slot": 3, "tag": "04AABBCC", "angelegt": 1790000000002, "zuerst": "2026-12-28", "zuletzt": "2026-12-28"},
-  {"id": 4, "sorte": 1, "status": "voll", "rest": null, "slot": null, "tag": null, "angelegt": 1790000000003, "zuerst": null, "zuletzt": null},
-  {"id": 5, "sorte": 2, "status": "fast_leer", "rest": 150, "slot": 1, "tag": null, "angelegt": 1790000000004, "zuerst": null, "zuletzt": null}
+  {"id": 3, "sorte": 1, "status": "halb", "rest": 438, "slot": 3, "tag": "04AABBCC", "lager": 6, "angelegt": 1790000000002, "zuerst": "2026-12-28", "zuletzt": "2026-12-28"},
+  {"id": 4, "sorte": 1, "status": "voll", "rest": null, "slot": null, "tag": null, "lager": null, "angelegt": 1790000000003, "zuerst": null, "zuletzt": null},
+  {"id": 5, "sorte": 2, "status": "fast_leer", "rest": 150, "slot": 1, "tag": null, "lager": null, "angelegt": 1790000000004, "zuerst": null, "zuletzt": null}
+],
+"orte": [
+  {"id": 6, "name": "Trockenbox"},
+  {"id": 7, "name": "Keller"}
 ],
 "notizen": [],
 "drucke": [
@@ -22,7 +26,7 @@
   {"id": 1798450000000001, "hersteller": "Beispiel", "linie": "Matte", "material": "PLA", "farbe": "Grün", "hex": "#2E9E44", "durchmesser": 1.75, "duese": 210, "bett": 55, "gewicht": 1000, "link": "", "foto": "gruen.png", "nicht_mehr": false, "min_voll": 0, "angelegt": 1798450000000, "kommentar": ""}
 ],
 "rollen": [
-  {"id": 1798450000000002, "sorte": 1798450000000001, "status": "voll", "rest": 1000, "slot": 1, "tag": "04DDEEFF", "angelegt": 1798450000000, "zuerst": null, "zuletzt": null}
+  {"id": 1798450000000002, "sorte": 1798450000000001, "status": "voll", "rest": 1000, "slot": 1, "tag": "04DDEEFF", "lager": 7, "angelegt": 1798450000000, "zuerst": null, "zuletzt": null}
 ]
 },
 "geaendert": {
@@ -31,8 +35,8 @@
   {"id": 2, "farbe": "Himmelblau", "min_voll": 2, "kommentar": ""}
 ],
 "rollen": [
-  {"id": 3, "rest": 500, "zuerst": null, "zuletzt": null},
-  {"id": 5, "slot": null, "status": "leer", "rest": 0, "angelegt": 1789000000000, "zuerst": "2026-11-05", "zuletzt": "2026-12-24"}
+  {"id": 3, "rest": 500, "lager": null, "zuerst": null, "zuletzt": null},
+  {"id": 5, "slot": null, "lager": 7, "status": "leer", "rest": 0, "angelegt": 1789000000000, "zuerst": "2026-11-05", "zuletzt": "2026-12-24"}
 ],
 "drucke": [
   {"schluessel": "12|2026-12-28T00:32:06+01:00", "teile": [{"stand": "nicht", "rolle": null, "folge": 1, "vorher": null, "nachher": null}, {"stand": "offen", "rolle": null, "folge": 0, "vorher": null, "nachher": null}]}
@@ -49,9 +53,13 @@
   {"id": 1798450000000001, "hersteller": "Beispiel", "linie": "Matte", "material": "PLA", "farbe": "Grün", "hex": "#2E9E44", "durchmesser": 1.75, "duese": 210, "bett": 55, "gewicht": 1000, "link": "", "foto": "gruen.png", "nicht_mehr": false, "min_voll": 0, "angelegt": 1798450000000, "kommentar": ""}
 ],
 "rollen": [
-  {"id": 3, "sorte": 1, "status": "halb", "rest": 500, "slot": 3, "tag": "04AABBCC", "angelegt": 1790000000002, "zuerst": null, "zuletzt": null},
-  {"id": 5, "sorte": 2, "status": "leer", "rest": 0, "slot": null, "tag": null, "angelegt": 1789000000000, "zuerst": "2026-11-05", "zuletzt": "2026-12-24"},
-  {"id": 1798450000000002, "sorte": 1798450000000001, "status": "voll", "rest": 1000, "slot": 1, "tag": "04DDEEFF", "angelegt": 1798450000000, "zuerst": null, "zuletzt": null}
+  {"id": 3, "sorte": 1, "status": "halb", "rest": 500, "slot": 3, "tag": "04AABBCC", "lager": null, "angelegt": 1790000000002, "zuerst": null, "zuletzt": null},
+  {"id": 5, "sorte": 2, "status": "leer", "rest": 0, "slot": null, "tag": null, "lager": 7, "angelegt": 1789000000000, "zuerst": "2026-11-05", "zuletzt": "2026-12-24"},
+  {"id": 1798450000000002, "sorte": 1798450000000001, "status": "voll", "rest": 1000, "slot": 1, "tag": "04DDEEFF", "lager": 7, "angelegt": 1798450000000, "zuerst": null, "zuletzt": null}
+],
+"orte": [
+  {"id": 6, "name": "Trockenbox"},
+  {"id": 7, "name": "Keller"}
 ],
 "notizen": [],
 "drucke": [
