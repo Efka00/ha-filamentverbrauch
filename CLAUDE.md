@@ -2,7 +2,8 @@
 
 Custom Integration `filamentverbrauch` für Home Assistant, installiert über den
 Marketplace (HACS). Zeigt nach jedem Druck, wie viel Gramm aus welchem
-MMU-Slot verbraucht wurden. Sprache im Code, in der Oberfläche und im Chat:
+MMU-Slot verbraucht wurden, und verwaltet auf der Seite „Filament“ die Rollen.
+Sprache im Code, in der Oberfläche und im Chat:
 Deutsch.
 
 ## Feste Regeln
@@ -20,10 +21,24 @@ Deutsch.
 - `druckdatei.py` – Gramm je Werkzeug aus `.gcode`/`.bgcode`, stückweise.
 - `meldungen.py` – UDP-Meldungen des Druckers (`mmu_comm`) auswerten.
 - `verfolgung.py` – laufenden Druck verfolgen, Ende erkennen, abrechnen.
-  Diese drei ohne HA-Import, getestet in `tests/`. Neue Logik gehört hierher,
+- `lager.py` – Bestand der Seite: Sorten, Rollen, Notizen, letzte Drucke, alle
+  Befehle und das Abziehen. Regeln wie in der Android-App „Filament-Regal“
+  (Vorgaben 1000/800/500/150/0 g, Grenzen 650/250 g, nie besser, „Leer“ und
+  „Nachkaufen“ nie von selbst). Wer hier etwas ändert, ändert es auch dort.
+- `backup.py` – ZIP-Backup der App lesen.
+  Diese fünf ohne HA-Import, getestet in `tests/`. Neue Logik gehört hierher,
   mit Test.
 - `drucker.py` – PrusaLink: Anmeldung, Status, Auftrag, Datei.
 - `anlage.py` – Verbindung zu HA: Abfrage, UDP-Port, Speicher.
+- `fotos.py` – Fotos verkleinern und ablegen (Pillow), Namen prüfen.
+- `bestand.py` – ein `Lager` je HA mit Speicher (`filamentverbrauch.bestand`),
+  Fotos und Zuhörern. Bleibt beim Entfernen der Integration liegen.
+- `seite.py` – Panel `/filament`, statische Dateien, Foto-Adresse,
+  WebSocket-Befehle `filamentverbrauch/…`. Einspielen nur für Administratoren.
+- `seite/` – Oberfläche ohne Build-Schritt: `panel.js` (Verbindung zu HA),
+  `filament-seite.js` (Ansichten), `regeln.js` (Rechnen und Sortieren), `lit.js`
+  (Lit gebündelt), Schriften. Die Adresse enthält die Version, deshalb nach
+  jeder Änderung die Version erhöhen, sonst zeigen Browser den alten Stand.
 - `tests_ha/nachbau.py` – nachgebauter Drucker für die Tests gegen echtes HA.
 
 ## Was man über den Drucker wissen muss (Firmware 8.0.0, Quelltext)
@@ -70,7 +85,10 @@ Python 3.14, z. B. über `uv python install 3.14`).
 
 ## Geplant
 
-Zweiter Schritt, wenn die Zahlen stimmen: Eine Automation reicht das Ereignis
-„Druck beendet“ über die Companion-App an eine App auf dem Handy weiter, die
-den Verbrauch von der Rolle im Slot abzieht. Fehlt der Slot oder ist er
-`unklar`, fragt die App nach.
+Jeder Schritt erst nach dem Go des Besitzers.
+
+1. Aktion „Rolle anlegen“, Slots und Nachkaufliste als Entities.
+2. Die App gleicht sich mit dem Bestand hier ab. Bis dahin sind es zwei
+   getrennte Bestände, der in der App gilt. Danach entfällt die Automation, die
+   „Druck beendet“ an das Handy weiterreicht.
+3. Warnung beim Druckstart, wenn die Rolle im Slot nicht reicht.

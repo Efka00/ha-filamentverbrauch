@@ -1,8 +1,8 @@
 # Filamentverbrauch
 
-Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden.
+Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.1.0. Geprüft in Home Assistant 2026.12 mit einem nachgebauten Drucker und echten Dateien aus OrcaSlicer und PrusaSlicer, am echten Drucker noch nicht. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.2.0. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ ist in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -13,6 +13,7 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt 
 - [Installation](#installation)
 - [Einrichtung](#einrichtung)
 - [Entities](#entities)
+- [Seite „Filament“](#seite-filament)
 - [So wird gerechnet](#so-wird-gerechnet)
 - [Bekannte Grenzen](#bekannte-grenzen)
 - [Entwicklung](#entwicklung)
@@ -26,7 +27,8 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt 
 - **Echter Slot:** Wählst du beim Druckstart am Drucker einen anderen Slot als im Slicer, zählt der Slot, aus dem wirklich gedruckt wurde. Der Drucker meldet das selbst.
 - **Abbrüche** zählen anteilig nach Fortschritt. Wer schon beim Heizen abbricht, hat nichts verbraucht.
 - **Jeder Druck zählt einmal**, auch wenn dieselbe Datei mehrmals gedruckt wird oder der Drucker einen alten Auftrag kurz noch einmal meldet.
-- **Nur lesend:** Die Integration ändert nichts am Drucker und steuert ihn nicht.
+- **Eigene Seite „Filament“:** Sorten und Rollen mit Fotos, Slots, Nachkaufliste und die letzten Drucke. Der Verbrauch wird gleich von der Rolle im Slot abgezogen.
+- **Nur lesend am Drucker:** Die Integration ändert nichts am Drucker und steuert ihn nicht.
 
 ---
 
@@ -104,6 +106,25 @@ Alle am Gerät „Filamentverbrauch“.
 
 ---
 
+## Seite „Filament“
+
+Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der Home-Assistant-App. Alle angemeldeten Nutzer können sie benutzen.
+
+| Reiter | Was dort geht |
+|---|---|
+| **Regal** | Alle Sorten mit Foto, Restmenge und Rollen. Suchen, filtern, sortieren (auch nach Farbe), bearbeiten, Notizen mit Sternen. |
+| **Slots** | Belegung der fünf MMU-Slots. Am PC eine Rolle auf den Slot ziehen, am Handy den Slot antippen. |
+| **Nachkaufen** | Leere und fast leere Sorten und alles unter dem Mindestbestand, mit Kauflink. |
+| **Drucke** | Die letzten Drucke mit abgezogener Menge. Zurücknehmen oder einer anderen Rolle zuordnen geht hier. |
+
+- **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachkaufen“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
+- **„ca.“** vor einer Menge heißt: Es ist nur der Status bekannt, die Gramm sind daraus geschätzt.
+- **Rückgängig** nimmt die letzte Änderung zurück.
+- **Backup einspielen:** Unten im Reiter „Regal“ lässt sich ein ZIP-Backup der Android-App „Filament-Regal“ einspielen, mit Fotos, Notizen und Slots. Es ersetzt den ganzen Bestand der Seite. Das dürfen nur Administratoren. Eine Verbindung zur App gibt es nicht, die beiden Bestände laufen getrennt.
+- **Daten:** Der Bestand liegt in Home Assistant unter `.storage/filamentverbrauch.bestand`, die Fotos im Ordner `filamentverbrauch/fotos` neben der Konfiguration. Beides ist in den Backups von Home Assistant enthalten. Wird die Integration entfernt, bleiben die Daten liegen.
+
+---
+
 ## So wird gerechnet
 
 - **Fertiger Druck:** alle Gramm aus der Datei, mit Reinigungsturm.
@@ -127,7 +148,7 @@ Alle am Gerät „Filamentverbrauch“.
 
 ## Entwicklung
 
-`druckdatei.py`, `meldungen.py` und `verfolgung.py` kommen ohne Home Assistant aus. Ihre Tests:
+`druckdatei.py`, `meldungen.py`, `verfolgung.py`, `lager.py` und `backup.py` kommen ohne Home Assistant aus. Ihre Tests:
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -144,8 +165,9 @@ pytest
 
 ## Versionen
 
+- **0.2.0** (28.12.2026): Neue Seite „Filament“ in der Seitenleiste. Sorten und Rollen mit Fotos und Notizen, Slots zum Ziehen, Nachkaufliste und letzte Drucke. Der Verbrauch wird nach jedem Druck von der Rolle im Slot abgezogen. Backup der App „Filament-Regal“ einspielen, auch mit Fotos.
 - **0.1.0** (27.12.2026): Erste Fassung. Gramm aus der Druckdatei (`.gcode` und `.bgcode`), echter MMU-Slot über die Netzwerkmeldungen des Druckers, Abbrüche anteilig, Ereignis nach jedem Druck.
 
 ## Lizenz
 
-MIT
+MIT. Mitgeliefert werden [Lit](https://lit.dev) (BSD-3-Clause) und die Schrift [IBM Plex](https://github.com/IBM/plex) (OFL 1.1), Texte in `custom_components/filamentverbrauch/seite/LIZENZEN.txt`. Die Aufteilung der Seite ist von [Spoolman](https://github.com/Donkie/Spoolman) angeregt, Code daraus ist nicht enthalten.

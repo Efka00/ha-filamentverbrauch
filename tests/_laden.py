@@ -1,24 +1,23 @@
-"""Lädt die reinen Module der Integration über den Dateipfad.
+"""Lädt die reinen Module der Integration ohne Home Assistant.
 
-So wird das Paket (und damit Home Assistant) nicht importiert: Die Tests
-laufen ohne HA.
+Das Paket bekommt hier einen leeren Stellvertreter: Sein `__init__.py` (und
+damit Home Assistant) wird nicht ausgeführt, Importe untereinander gehen.
 """
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 from pathlib import Path
 import sys
+from types import ModuleType
 
-PAKET = Path(__file__).resolve().parents[1] / "custom_components" / "filamentverbrauch"
+PAKET = "filamentverbrauch_rein"
+
+if PAKET not in sys.modules:
+    paket = ModuleType(PAKET)
+    paket.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components" / "filamentverbrauch")]
+    sys.modules[PAKET] = paket
 
 
 def modul(name: str):
-    schluessel = f"filamentverbrauch_{name}"
-    if schluessel in sys.modules:
-        return sys.modules[schluessel]
-    spec = importlib.util.spec_from_file_location(schluessel, PAKET / f"{name}.py")
-    m = importlib.util.module_from_spec(spec)
-    sys.modules[schluessel] = m
-    spec.loader.exec_module(m)
-    return m
+    return importlib.import_module(f"{PAKET}.{name}")

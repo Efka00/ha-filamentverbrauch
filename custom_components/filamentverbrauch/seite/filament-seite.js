@@ -1,0 +1,507 @@
+// Die Filament-Seite: Regal, Slots, Nachkaufen, Drucke.
+// Bekommt ein „lager“ (siehe panel.js) und weiß nicht, woher die Daten kommen.
+// Aussehen nach dem Vorbild von Spoolman (https://github.com/Donkie/Spoolman), Code eigenständig.
+import { LitElement, html, svg, css, nothing, repeat, live, classMap } from './lit.js';
+import { SLOTS, STATUS, STATUSNAME, farbrang, geschaetzt, lage, rest, summe, volleImRegal } from './regeln.js';
+
+const zahl = new Intl.NumberFormat('de-DE');
+const g = (n) => `${zahl.format(Math.round(n))} g`;
+/** Restmenge einer oder mehrerer Rollen, mit „ca.“, wenn sie nur aus dem Status kommt. „Nachkaufen“ sagt nichts über die Menge. */
+const menge = (rollen) => rollen.every((r) => r.rest == null && r.status === 'nachkaufen') ? 'Rest unbekannt' : `${geschaetzt(rollen) ? 'ca. ' : ''}${g(summe(rollen))}`;
+const tag = (d) => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const uhr = (d) => new Date(d).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const name = (s) => `${s.hersteller} ${s.linie}`.trim();
+const knapp = (r) => rest(r) <= 250;
+const kauflink = (s) => (/^https?:\/\//i.test(s.link) ? s.link : null);
+
+// ------------------------------------------------------------------ Zeichen
+
+const zeichen = (d, voll = false) => svg`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
+  fill=${voll ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d=${d}></path></svg>`;
+const Z = {
+  menue: 'M4 6h16M4 12h16M4 18h16',
+  suche: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14M20 20l-4-4',
+  plus: 'M12 5v14M5 12h14',
+  zurueck: 'M15 5l-7 7l7 7',
+  weg: 'M6 6l12 12M18 6L6 18',
+  stift: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
+  tonne: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  filter: 'M4 6h16M7 12h10M10 18h4',
+  griff: 'M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01',
+  raus: 'M14 5h5v5M19 5l-8 8M17 14v5H5V7h5',
+  kopie: 'M9 9h10v11H9zM5 15V4h10',
+  stern: 'M12 4l2.4 5l5.6.7l-4.1 3.8l1.1 5.5l-5-2.8l-5 2.8l1.1-5.5L4 9.7l5.600-.7z',
+};
+
+class FilamentSeite extends LitElement {
+  static properties = {
+    lager: { attribute: false },
+    ansicht: { state: true }, sorte: { state: true }, text: { state: true }, filter: { state: true },
+    filterOffen: { state: true }, sortierung: { state: true }, dialog: { state: true }, hinweis: { state: true },
+    ziel: { state: true }, sterne: { state: true }, menue: { type: Boolean }, arbeitet: { state: true },
+  };
+
+  constructor() {
+    super();
+    Object.assign(this, {
+      ansicht: 'regal', sorte: null, text: '', filter: { status: '', hersteller: '', ort: '' },
+      filterOffen: false, sortierung: 'farbe', dialog: null, hinweis: null, ziel: null, sterne: 0, menue: false, arbeitet: '',
+    });
+  }
+
+  willUpdate(neu) {
+    if (neu.has('lager')) {
+      this.abmelden?.();
+      this.abmelden = this.lager?.abonnieren(() => this.requestUpdate());
+    }
+  }
+  updated() {
+    const d = this.renderRoot.querySelector('dialog');
+    if (d && !d.open) d.showModal();
+  }
+
+  // ---------------------------------------------------------------- Helfer
+
+  get d() { return this.lager.daten; }
+  rollenVon(id) { return this.d.rollen.filter((r) => r.sorte === id); }
+  sorteVon(r) { return this.d.sorten.find((s) => s.id === r.sorte); }
+  rolleVon(id) { return this.d.rollen.find((r) => r.id === id); }
+  imSlot(n) { return this.d.rollen.find((r) => r.slot === n); }
+
+  /** Unten kurz Bescheid geben, nach einer Änderung mit „Rückgängig“. */
+  melde(text, zurueck = false) {
+    clearTimeout(this.wecker);
+    this.hinweis = { text, zurueck };
+    this.wecker = setTimeout(() => (this.hinweis = null), zurueck ? 7000 : 5000);
+  }
+  /** Etwas mit dem Bestand machen. Klappt es nicht, steht der Grund unten und nichts hat sich geändert. */
+  async versuche(los, meldung) {
+    try {
+      const ergebnis = await los();
+      if (meldung) this.melde(typeof meldung === 'function' ? meldung(ergebnis) : meldung, true);
+      return ergebnis;
+    } catch (e) {
+      this.melde(e?.message || 'Das hat nicht geklappt');
+      this.requestUpdate();
+      return undefined;
+    }
+  }
+  tun(was, daten, meldung) { return this.versuche(() => this.lager.tun(was, daten), meldung); }
+  async rueckgaengig() { this.hinweis = null; await this.versuche(() => this.lager.rueckgaengig()); }
+
+  zeige(ansicht, sorte = this.sorte) {
+    this.ansicht = ansicht;
+    this.sorte = sorte;
+    this.renderRoot.querySelector('main')?.scrollTo(0, 0);
+  }
+
+  /** Rolle in einen Slot legen. Steckt dort schon eine, wird gefragt; zwischen zwei Slots wird getauscht. */
+  einlegen(id, slot) {
+    const r = this.rolleVon(id), alte = slot && this.imSlot(slot), wer = this.sorteVon(r).farbe;
+    if (r.slot === slot) return;
+    if (!slot) return this.tun('rolle_ort', { id, slot: null }, `${wer} liegt im Regal`);
+    if (alte && r.slot) return this.tun('rolle_ort', { id, slot, alte: 'tausch' }, `Slot ${r.slot} und Slot ${slot} getauscht`);
+    if (alte) { this.dialog = { art: 'belegt', id, slot }; return; }
+    this.tun('rolle_ort', { id, slot }, `${wer} steckt in Slot ${slot}`);
+  }
+
+  get offeneFragen() { return this.d.drucke.flatMap((p) => p.teile).filter((t) => t.stand === 'offen').length; }
+
+  get einkauf() {
+    const alle = this.d.sorten.filter((s) => !s.nicht_mehr).map((s) => ({ s, rollen: this.rollenVon(s.id) }))
+      .map((e) => ({ ...e, lage: lage(e.s, e.rollen) }))
+      .sort((a, b) => a.s.hersteller.localeCompare(b.s.hersteller, 'de') || a.s.farbe.localeCompare(b.s.farbe, 'de'));
+    const teil = (l) => alle.filter((e) => e.lage === l);
+    return { kaufen: teil('kaufen'), bald: teil('bald'), wenig: teil('wenig') };
+  }
+
+  get liste() {
+    const { status, hersteller, ort } = this.filter;
+    const worte = this.text.toLowerCase().split(/\s+/).filter(Boolean);
+    const treffer = this.d.sorten.map((s) => ({ s, rollen: this.rollenVon(s.id) })).filter(({ s, rollen }) => {
+      const heu = `${name(s)} ${s.farbe} ${s.material}`.toLowerCase();
+      return worte.every((w) => heu.includes(w)) && (!hersteller || s.hersteller === hersteller)
+        && (!status || rollen.some((r) => r.status === status))
+        && (!ort || rollen.some((r) => (ort === 'drucker' ? r.slot : !r.slot)));
+    });
+    const nach = {
+      farbe: (a, b) => farbrang(a.s.hex) - farbrang(b.s.hex),
+      name: (a, b) => a.s.farbe.localeCompare(b.s.farbe, 'de'),
+      hersteller: (a, b) => name(a.s).localeCompare(name(b.s), 'de') || a.s.farbe.localeCompare(b.s.farbe, 'de'),
+      rest: (a, b) => summe(a.rollen) - summe(b.rollen),
+    };
+    return treffer.sort(nach[this.sortierung]);
+  }
+
+  // ---------------------------------------------------------------- Rahmen
+
+  render() {
+    if (!this.lager?.daten) {
+      return html`<header>${this.menueKnopf()}<b class="titel"><span>Filament</span></b></header><div class="leer"><p class="leise">${this.lager?.fehler ?? 'Bestand wird geladen …'}</p></div>`;
+    }
+    const { kaufen, bald, wenig } = this.einkauf;
+    const marke = { nachkaufen: kaufen.length + bald.length + wenig.length, drucke: this.offeneFragen };
+    const reiter = [['regal', 'Regal'], ['slots', 'Slots'], ['nachkaufen', 'Nachkaufen'], ['drucke', 'Drucke']];
+    return html`
+      <header>
+        ${this.menueKnopf()}<b class="titel">${this.zeichenMarke()}<span>Filament-Regal</span></b>
+        <nav>${reiter.map(([k, n]) => html`
+          <button class=${classMap({ an: this.ansicht === k })} aria-current=${this.ansicht === k ? 'page' : 'false'}
+            @click=${() => this.zeige(k, k === 'regal' && this.ansicht === 'regal' ? null : this.sorte)}>${n}${marke[k] ? html`<i>${marke[k]}</i>` : nothing}</button>`)}</nav>
+        <label class="suche">${zeichen(Z.suche)}<input id="suche" type="search" placeholder="Suchen, z. B. „rot esun“" aria-label="Suchen"
+          .value=${live(this.text)} @input=${(e) => { this.text = e.target.value; if (this.ansicht !== 'regal') this.zeige('regal', null); else if (this.text && this.offsetWidth < 900) this.sorte = null; }}></label>
+        <button class="haupt neu" @click=${() => (this.dialog = { art: 'sorte', sorte: null })}>${zeichen(Z.plus)}<span>Neue Sorte</span></button>
+      </header>
+      ${{ regal: () => this.regal(), slots: () => this.slots(), nachkaufen: () => this.nachkaufen(), drucke: () => this.drucke() }[this.ansicht]()}
+      ${this.dialog ? this.dialogRahmen() : nothing}
+      ${this.hinweis && !this.dialog ? html`<div class="hinweis" role="status"><span>${this.hinweis.text}</span>${this.hinweis.zurueck ? html`<button @click=${this.rueckgaengig}>Rückgängig</button>` : nothing}</div>` : nothing}`;
+  }
+
+  /** Auf schmalen Bildschirmen blendet Home Assistant seine Seitenleiste aus; hier kommt man wieder hin. */
+  menueKnopf() {
+    return this.menue ? html`<button class="nurzeichen menue" aria-label="Menü von Home Assistant" @click=${() => this.dispatchEvent(new Event('hass-toggle-menu', { bubbles: true, composed: true }))}>${zeichen(Z.menue)}</button>` : nothing;
+  }
+
+  /** Fünf Fächer in den Farben, die gerade in den Slots stecken. */
+  zeichenMarke() {
+    return html`<span class="marke" aria-hidden="true">${SLOTS.map((n) => { const r = this.imSlot(n); return html`<u style=${r ? `background:${this.sorteVon(r).hex}` : ''}></u>`; })}</span>`;
+  }
+
+  feld(s, klasse = '') {
+    const foto = s.foto && this.lager.foto(s.foto, klasse !== 'riesig');
+    return foto ? html`<img class="feld ${klasse}" src=${foto} alt="">` : html`<span class="feld ${klasse}" style="background:${s.hex}"></span>`;
+  }
+  balken(r, s) {
+    const p = Math.min(100, (100 * rest(r)) / (s.gewicht || 1000));
+    return html`<span class="balken ${knapp(r) ? 'knapp' : ''}"><u style="width:${p}%"></u></span>`;
+  }
+  ort(r) { return r.slot ? html`<span class="ort slot">Slot ${r.slot}</span>` : html`<span class="ort">Regal</span>`; }
+
+  // ---------------------------------------------------------------- Regal
+
+  regal() {
+    const liste = this.liste, gewaehlt = this.d.sorten.find((s) => s.id === this.sorte);
+    const aktiv = Object.values(this.filter).filter(Boolean).length;
+    const auswahl = (k, titel, werte) => html`<label>${titel}<select id="f-${k}" @change=${(e) => (this.filter = { ...this.filter, [k]: e.target.value })}>
+      <option value="" .selected=${live(!this.filter[k])}>Alle</option>${werte.map(([w, n]) => html`<option value=${w} .selected=${live(this.filter[k] === w)}>${n}</option>`)}</select></label>`;
+    return html`<div class="regal ${gewaehlt ? 'offen' : ''}">
+      <section class="liste" aria-label="Sorten">
+        <div class="leiste">
+          <button class=${classMap({ klein: true, an: aktiv > 0 })} aria-expanded=${this.filterOffen} @click=${() => (this.filterOffen = !this.filterOffen)}>${zeichen(Z.filter)}Filter${aktiv ? ` (${aktiv})` : ''}</button>
+          <span class="anzahl">${liste.length} ${liste.length === 1 ? 'Sorte' : 'Sorten'}</span>
+          <select id="sortierung" aria-label="Sortieren" @change=${(e) => (this.sortierung = e.target.value)}>
+            ${[['farbe', 'Nach Farbe'], ['name', 'Nach Name'], ['hersteller', 'Nach Hersteller'], ['rest', 'Wenig Rest zuerst']].map(([k, n]) => html`<option value=${k} .selected=${live(this.sortierung === k)}>${n}</option>`)}</select>
+        </div>
+        ${this.filterOffen ? html`<div class="filter">
+          ${auswahl('status', 'Status', STATUS.map(([k, n]) => [k, n]))}
+          ${auswahl('hersteller', 'Hersteller', [...new Set(this.d.sorten.map((s) => s.hersteller))].sort().map((h) => [h, h]))}
+          ${auswahl('ort', 'Ort', [['regal', 'Regal'], ['drucker', 'Drucker']])}
+          ${aktiv ? html`<button class="text" @click=${() => (this.filter = { status: '', hersteller: '', ort: '' })}>Zurücksetzen</button>` : nothing}</div>` : nothing}
+        <div class="zeilen">
+          ${repeat(liste, (e) => e.s.id, (e) => this.zeile(e))}
+          ${liste.length ? nothing : html`<p class="nichts">${this.d.sorten.length ? 'Keine Sorte passt dazu. Ändere die Suche oder setze den Filter zurück.' : 'Noch keine Sorte da. Spiel das Backup deiner App ein oder leg eine neue Sorte an.'}</p>`}
+          ${this.lager.darfEinspielen ? html`<div class="fuss"><button class="klein" @click=${() => (this.dialog = { art: 'backup' })}>${zeichen(Z.kopie)}Backup der App einspielen</button>
+            ${this.d.backup ? html`<small>Zuletzt eingespielt: Backup vom ${tag(this.d.backup)}, ${uhr(this.d.backup)} Uhr</small>` : nothing}</div>` : nothing}
+        </div>
+      </section>
+      <main class="detail">${gewaehlt ? this.detail(gewaehlt) : this.uebersicht()}</main></div>`;
+  }
+
+  zeile({ s, rollen }) {
+    const eine = rollen.length === 1 && rollen[0];
+    return html`<button class="zeile ${s.id === this.sorte ? 'an' : ''}" @click=${() => this.zeige('regal', s.id)}>
+      ${this.feld(s)}
+      <span class="wer"><b>${s.farbe}</b><small>${name(s)}</small></span>
+      <span class="wieviel"><b class=${eine && knapp(eine) ? 'rot' : ''}>${rollen.length ? menge(rollen) : 'keine Rolle'}</b>
+        <small>${eine ? this.ort(eine) : rollen.length ? `${rollen.length} Rollen` : ''}</small></span>
+      ${rollen.length ? html`<span class="alle">${rollen.map((r) => this.balken(r, s))}</span>` : nothing}</button>`;
+  }
+
+  uebersicht() {
+    const { rollen, sorten } = this.d;
+    if (!sorten.length) return nothing;
+    return html`<div class="leer">
+      <p class="gross">${geschaetzt(rollen) ? 'ca. ' : ''}${zahl.format(Math.round(summe(rollen) / 100) / 10)} kg</p>
+      <p>in ${rollen.filter((r) => r.status !== 'leer').length} Rollen und ${sorten.length} Sorten</p>
+      <div class="farben" aria-hidden="true">${[...sorten].sort((a, b) => farbrang(a.hex) - farbrang(b.hex)).map((s) => html`<u style="background:${s.hex};flex:${Math.max(120, summe(this.rollenVon(s.id)))}"></u>`)}</div>
+      <p class="leise">Wähle links eine Sorte, um ihre Rollen, Notizen und Druckdaten zu sehen.</p></div>`;
+  }
+
+  detail(s) {
+    const rollen = this.rollenVon(s.id), notizen = this.d.notizen.filter((n) => n.sorte === s.id).sort((a, b) => b.datum - a.datum);
+    const schnitt = notizen.filter((n) => n.sterne).reduce((a, n, _, l) => a + n.sterne / l.length, 0);
+    const wert = (n, w) => html`<dt>${n}</dt><dd>${w ?? '–'}</dd>`;
+    return html`
+      <button class="text nurschmal" @click=${() => (this.sorte = null)}>${zeichen(Z.zurueck)}Alle Sorten</button>
+      <div class="kopf">${this.feld(s, 'riesig')}
+        <div class="wer"><h1>${s.farbe}</h1><p>${name(s)}${schnitt ? html` <span class="sterne">${zeichen(Z.stern, true)}${zahl.format(Math.round(schnitt * 10) / 10)}</span>` : nothing}</p></div>
+        <div class="tasten"><button class="klein" @click=${() => (this.dialog = { art: 'sorte', sorte: s })}>${zeichen(Z.stift)}Bearbeiten</button>
+          ${kauflink(s) ? html`<a class="klein knopf" href=${s.link} target="_blank" rel="noopener noreferrer">${zeichen(Z.raus)}Kaufen</a>` : nothing}</div></div>
+      <p class="menge"><b>${menge(rollen)}</b> in ${rollen.length === 1 ? 'einer Rolle' : `${rollen.length} Rollen`}</p>
+      <div class="rollen">${repeat(rollen, (r) => r.id, (r) => html`<div class="rolle">
+        ${this.balken(r, s)}
+        <label class="rest"><input id="rest-${r.id}" type="number" min="0" max="5000" inputmode="numeric" aria-label="Restmenge in Gramm" .value=${live(String(r.rest ?? ''))} placeholder=${rest(r)}
+          @change=${(e) => { if (e.target.value === '') return this.requestUpdate(); const n = Math.min(5000, Math.max(0, Math.round(+e.target.value || 0))); this.tun('rolle_rest', { id: r.id, rest: n }, `Restmenge: ${g(n)}`); }}>g</label>
+        <select id="status-${r.id}" aria-label="Status" @change=${(e) => this.tun('rolle_status', { id: r.id, status: e.target.value }, `Status: ${STATUSNAME[e.target.value]}`)}>
+          ${STATUS.map(([k, n]) => html`<option value=${k} .selected=${live(r.status === k)}>${n}</option>`)}</select>
+        <select id="ort-${r.id}" aria-label="Ort" @change=${(e) => { this.einlegen(r.id, +e.target.value || null); this.requestUpdate(); }}>
+          <option value="" .selected=${live(!r.slot)}>Regal</option>${SLOTS.map((n) => { const x = this.imSlot(n); return html`<option value=${n} .selected=${live(r.slot === n)}>Slot ${n}${x && x !== r ? ` (${this.sorteVon(x).farbe})` : ''}</option>`; })}</select>
+        <span class="tag" title=${r.tag ? 'NFC-Tag ist verknüpft' : 'Kein NFC-Tag'}>${r.tag ? 'NFC' : ''}</span>
+        <button class="nurzeichen" aria-label="Rolle löschen" title="Rolle löschen" @click=${() => this.tun('rolle_loeschen', { id: r.id }, 'Rolle gelöscht')}>${zeichen(Z.tonne)}</button></div>`)}
+        <button class="text" @click=${() => this.tun('rolle_neu', { sorte: s.id }, 'Volle Rolle hinzugefügt')}>${zeichen(Z.plus)}Volle Rolle hinzufügen</button></div>
+      <div class="spalten">
+        <section><h2>Druckdaten</h2><dl>
+          ${wert('Material', s.material)}${wert('Farbwert', html`<span class="punkt" style="background:${s.hex}"></span>${s.hex.toUpperCase()}`)}
+          ${wert('Durchmesser', `${zahl.format(s.durchmesser)} mm`)}${wert('Düse', s.duese && `${s.duese} °C`)}${wert('Bett', s.bett && `${s.bett} °C`)}${wert('Volle Rolle', s.gewicht && g(s.gewicht))}</dl></section>
+        <section><h2>Nachkaufen</h2>
+          <div class="stellen"><span>Mindestbestand<small>${s.min_voll ? `${volleImRegal(rollen)} von ${s.min_voll} voll im Regal` : 'aus'}</small></span>
+            <button class="nurzeichen" aria-label="Weniger" ?disabled=${!s.min_voll} @click=${() => this.tun('sorte_speichern', { sorte: { id: s.id, min_voll: s.min_voll - 1 } })}>−</button><b>${s.min_voll}</b>
+            <button class="nurzeichen" aria-label="Mehr" ?disabled=${s.min_voll >= 9} @click=${() => this.tun('sorte_speichern', { sorte: { id: s.id, min_voll: s.min_voll + 1 } })}>+</button></div>
+          <label class="stellen"><span>Nicht mehr kaufen<small>kommt nie auf die Nachkaufliste</small></span>
+            <input id="nichtmehr" type="checkbox" class="schalter" .checked=${live(s.nicht_mehr)} @change=${(e) => this.tun('sorte_speichern', { sorte: { id: s.id, nicht_mehr: e.target.checked } })}></label></section>
+      </div>
+      <section><h2>Erfahrungen</h2>
+        ${notizen.map((n) => html`<div class="notiz"><span class="sterne" aria-label="${n.sterne} von 5 Sternen">${[1, 2, 3, 4, 5].map((i) => html`<span class=${i <= n.sterne ? '' : 'aus'}>${zeichen(Z.stern, true)}</span>`)}</span>
+          <small>${tag(n.datum)}</small><button class="nurzeichen" aria-label="Notiz löschen" title="Notiz löschen" @click=${() => this.tun('notiz_loeschen', { id: n.id }, 'Notiz gelöscht')}>${zeichen(Z.tonne)}</button><p>${n.text}</p></div>`)}
+        <form class="notizneu" @submit=${(e) => { e.preventDefault(); const f = e.target.text; if (!f.value.trim() && !this.sterne) return; this.tun('notiz_neu', { sorte: s.id, sterne: this.sterne, text: f.value.trim() }, 'Notiz gespeichert'); f.value = ''; this.sterne = 0; }}>
+          <span class="sterne wahl" role="group" aria-label="Sterne">${[1, 2, 3, 4, 5].map((i) => html`<button type="button" class=${i <= this.sterne ? '' : 'aus'} aria-label="${i} Sterne" @click=${() => (this.sterne = this.sterne === i ? 0 : i)}>${zeichen(Z.stern, true)}</button>`)}</span>
+          <input name="text" id="notiz" placeholder="Wie druckt es sich?" aria-label="Neue Notiz"><button class="klein">Speichern</button></form></section>`;
+  }
+
+  // ---------------------------------------------------------------- Slots
+
+  ziehen(r) {
+    return {
+      los: (e) => { e.dataTransfer.setData('text/plain', String(r.id)); e.dataTransfer.effectAllowed = 'move'; this.gezogen = r.id; },
+      ende: () => { this.gezogen = null; this.ziel = null; },
+    };
+  }
+  ablegen(ziel, slot) {
+    return {
+      ueber: (e) => { if (!this.gezogen) return; e.preventDefault(); if (this.ziel !== ziel) this.ziel = ziel; },
+      weg: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) this.ziel = null; },
+      los: (e) => { e.preventDefault(); const id = this.gezogen; this.ziel = null; this.gezogen = null; if (id) this.einlegen(id, slot); },
+    };
+  }
+
+  slots() {
+    const regal = this.d.rollen.filter((r) => !r.slot && r.status !== 'leer').map((r) => ({ r, s: this.sorteVon(r) }))
+      .sort((a, b) => farbrang(a.s.hex) - farbrang(b.s.hex) || rest(a.r) - rest(b.r));
+    const ab = this.ablegen('regal', null);
+    return html`<main class="seite">
+      <div class="slots">${SLOTS.map((n) => {
+        const r = this.imSlot(n), s = r && this.sorteVon(r), z = r && this.ziehen(r), a = this.ablegen(n, n);
+        return html`<button class="platz ${r ? '' : 'frei'} ${this.ziel === n ? 'ziel' : ''}" draggable=${r ? 'true' : 'false'} aria-label="Slot ${n}: ${s ? `${s.farbe}, ${menge([r])}` : 'frei'}"
+          @dragstart=${z?.los} @dragend=${z?.ende} @dragover=${a.ueber} @dragleave=${a.weg} @drop=${a.los}
+          @click=${() => (this.dialog = { art: 'slot', slot: n })}>
+          <span class="flaeche" style=${s ? `background:${s.hex}` : ''}><i>${n}</i></span>
+          <span class="wer"><b>${s ? s.farbe : 'Frei'}</b><small>${s ? name(s) : 'Rolle einlegen'}</small></span>
+          ${r ? html`<span class="wieviel ${knapp(r) ? 'rot' : ''}">${menge([r])}</span>${this.balken(r, s)}` : nothing}</button>`; })}</div>
+      <section class="ablage ${this.ziel === 'regal' ? 'ziel' : ''}" @dragover=${ab.ueber} @dragleave=${ab.weg} @drop=${ab.los}>
+        <h2>Im Regal</h2><p class="leise"><span class="nurmaus">Zieh eine Rolle auf einen Slot oder klick den Slot an.</span><span class="nurfinger">Tipp auf einen Slot, um eine Rolle einzulegen.</span></p>
+        <div class="kacheln">${regal.map(({ r, s }) => { const z = this.ziehen(r); return html`<button class="kachel" draggable="true" @dragstart=${z.los} @dragend=${z.ende} @click=${() => this.zeige('regal', s.id)}>
+          ${this.feld(s)}<span class="wer"><b>${s.farbe}</b><small>${name(s)}</small></span><span class="wieviel ${knapp(r) ? 'rot' : ''}">${menge([r])}</span></button>`; })}</div></section></main>`;
+  }
+
+  // ---------------------------------------------------------------- Nachkaufen
+
+  nachkaufen() {
+    const e = this.einkauf, leer = !e.kaufen.length && !e.bald.length && !e.wenig.length;
+    const teil = (titel, hinweis, liste, grund) => liste.length ? html`<section><h2>${titel}</h2><p class="leise">${hinweis}</p>
+      ${liste.map(({ s, rollen }) => html`<div class="posten">${this.feld(s)}<button class="wer text" @click=${() => this.zeige('regal', s.id)}><b>${s.farbe}</b><small>${name(s)}</small></button>
+        <span class="grund">${grund(s, rollen)}</span>${kauflink(s) ? html`<a class="klein knopf" href=${s.link} target="_blank" rel="noopener noreferrer">${zeichen(Z.raus)}Kaufen</a>` : nothing}</div>`)}</section>` : nothing;
+    const uebrig = (_, rollen) => (rollen.length ? (menge(rollen).startsWith('Rest') ? menge(rollen) : `noch ${menge(rollen)}`) : 'keine Rolle');
+    return html`<main class="seite schmal">
+      ${leer ? html`<div class="leer"><p class="gross">Alles da</p><p class="leise">Hier landet, was fast leer ist oder unter dem Mindestbestand liegt.</p></div>` : html`
+        <div class="oben"><h1>Nachkaufen</h1><button class="klein" @click=${this.kopieren}>${zeichen(Z.kopie)}${this.kopiert ? 'Kopiert' : 'Liste kopieren'}</button></div>`}
+      ${teil('Jetzt', 'Leer oder zum Nachkaufen markiert', e.kaufen, uebrig)}
+      ${teil('Bald fällig', 'Nur noch fast leere Rollen', e.bald, uebrig)}
+      ${teil('Mindestbestand', 'Zu wenig volle Rollen im Regal', e.wenig, (s, rollen) => `${volleImRegal(rollen)} von ${s.min_voll} voll`)}</main>`;
+  }
+  async kopieren() {
+    const { kaufen, bald, wenig } = this.einkauf;
+    const block = (t, l) => (l.length ? `${t}:\n${l.map(({ s }) => `• ${s.farbe} – ${name(s)}`).join('\n')}\n\n` : '');
+    try { await navigator.clipboard.writeText((block('Filament nachkaufen', kaufen) + block('Bald fällig', bald) + block('Mindestbestand', wenig)).trim()); this.kopiert = true; }
+    catch { this.kopiert = false; }
+    this.requestUpdate();
+    setTimeout(() => { this.kopiert = false; this.requestUpdate(); }, 2000);
+  }
+
+  // ---------------------------------------------------------------- Drucke
+
+  drucke() {
+    const wahl = (p, i) => () => (this.dialog = { art: 'rolle', druck: p.id, teil: i });
+    if (!this.d.drucke.length) return html`<main class="seite schmal"><div class="leer"><p class="gross">Noch kein Druck</p><p class="leise">Nach dem nächsten Druck steht hier, wie viel von welcher Rolle abgezogen wurde.</p></div></main>`;
+    return html`<main class="seite schmal"><div class="oben"><h1>Letzte Drucke</h1></div>
+      ${this.d.drucke.slice(0, 20).map((p) => { const ganz = p.teile.reduce((a, t) => a + t.gramm, 0); return html`<article class="druck ${p.teile.some((t) => t.stand === 'offen') ? 'frage' : ''}">
+        <div class="wann"><b>${p.datei.replace(/\.b?gcode$/, '')}</b><small>${tag(p.ende)}, ${uhr(p.ende)} Uhr${p.abbruch ? `, bei ${p.abbruch} % abgebrochen` : ''}</small><span>${g(ganz)}</span></div>
+        ${p.teile.map((t, i) => { const r = t.rolle && this.rolleVon(t.rolle), s = r && this.sorteVon(r); return html`<div class="teil">
+          ${s ? this.feld(s) : html`<span class="feld leerfeld">?</span>`}
+          <span class="wer"><b>${s ? s.farbe : t.stand === 'nicht' ? 'Nicht abgezogen' : t.stand === 'offen' ? 'Welche Rolle war es?' : 'Rolle gelöscht'}</b>
+            <small>${g(t.gramm)}${` aus Slot ${t.slot}`}${t.gemeldet ? '' : ' laut Datei'}${r ? `, noch ${menge([r])}` : ''}</small></span>
+          <span class="tasten">${t.stand === 'gebucht' ? html`<button class="klein" @click=${wahl(p, i)}>Andere Rolle</button><button class="klein" @click=${() => this.tun('teil_nicht', { druck: p.id, teil: i }, `${g(t.gramm)} zurückgegeben`)}>Nicht abziehen</button>`
+            : html`<button class=${t.stand === 'offen' ? 'haupt klein' : 'klein'} @click=${wahl(p, i)}>Rolle wählen</button>${t.stand === 'offen' ? html`<button class="klein" @click=${() => this.tun('teil_nicht', { druck: p.id, teil: i }, 'Wird nicht abgezogen')}>Nicht abziehen</button>` : nothing}`}</span></div>`; })}</article>`; })}</main>`;
+  }
+
+  // ---------------------------------------------------------------- Dialoge
+
+  zu() { this.dialog = null; if (this.hinweis && !this.hinweis.zurueck) this.hinweis = null; }
+  dialogRahmen() {
+    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup() }[this.dialog.art]();
+    return html`<dialog @close=${this.zu} @click=${(e) => e.target.localName === 'dialog' && this.zu()} aria-label=${titel}>
+      <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${this.hinweis && !this.hinweis.zurueck ? html`<p class="rot" role="alert">${this.hinweis.text}</p>` : nothing}${inhalt}</div></dialog>`;
+  }
+  rollenwahl(rollen, los) {
+    return html`<div class="wahl-liste">${rollen.map((r) => ({ r, s: this.sorteVon(r) })).sort((a, b) => !!b.r.slot - !!a.r.slot || (a.r.slot ?? 0) - (b.r.slot ?? 0) || farbrang(a.s.hex) - farbrang(b.s.hex))
+      .map(({ r, s }) => html`<button @click=${() => { this.zu(); los(r); }}>${this.feld(s)}<span class="wer"><b>${s.farbe}</b><small>${name(s)}</small></span><span class="wieviel"><b>${menge([r])}</b><small>${this.ort(r)}</small></span></button>`)}</div>`;
+  }
+  dlgBelegt() {
+    const { id, slot } = this.dialog, neu = this.sorteVon(this.rolleVon(id)), alt = this.sorteVon(this.imSlot(slot) ?? this.rolleVon(id));
+    const los = (alte) => () => { this.zu(); this.tun('rolle_ort', { id, slot, alte }, `${neu.farbe} steckt in Slot ${slot}`); };
+    return { titel: `Slot ${slot} ist belegt`, inhalt: html`<p>Dort steckt ${alt.farbe}. Was passiert mit der Rolle, wenn ${neu.farbe} hineinkommt?</p>
+      <div class="tasten"><button class="haupt" @click=${los('regal')}>Ins Regal</button><button @click=${los('leer')}>Sie ist leer</button><button class="text" @click=${this.zu}>Abbrechen</button></div>` };
+  }
+  dlgSlot() {
+    const n = this.dialog.slot, r = this.imSlot(n), s = r && this.sorteVon(r);
+    return { titel: `Slot ${n}`, inhalt: html`
+      ${r ? html`<div class="posten">${this.feld(s)}<span class="wer"><b>${s.farbe}</b><small>${name(s)}, ${menge([r])}</small></span></div>
+        <div class="tasten"><button class="klein" @click=${() => { this.zu(); this.einlegen(r.id, null); }}>Ins Regal</button><button class="klein" @click=${() => { this.zu(); this.tun('rolle_status', { id: r.id, status: 'leer' }, `${s.farbe} ist leer`); }}>Ist leer</button>
+        <button class="klein" @click=${() => { this.zu(); this.zeige('regal', s.id); }}>Details</button></div><h3>Andere Rolle einlegen</h3>` : html`<h3>Rolle einlegen</h3>`}
+      ${this.rollenwahl(this.d.rollen.filter((x) => x !== r && x.status !== 'leer' && !x.slot), (x) => this.einlegen(x.id, n))}` };
+  }
+  dlgRolle() {
+    const { druck, teil } = this.dialog, t = this.d.drucke.find((p) => p.id === druck).teile[teil];
+    return { titel: 'Welche Rolle war es?', inhalt: html`<p class="leise">${g(t.gramm)} werden abgezogen.</p>
+      ${this.rollenwahl(this.d.rollen.filter((x) => x.status !== 'leer' && x.id !== t.rolle), (x) => this.tun('teil_zuordnen', { druck, teil, rolle: x.id }, `${g(t.gramm)} von ${this.sorteVon(x).farbe} abgezogen`))}` };
+  }
+  dlgSorte() {
+    const alt = this.dialog.sorte, w = this.dialog.werte ??= { ...(alt ?? { hersteller: '', linie: '', material: 'PLA', farbe: '', hex: '#e8711c', duese: 210, bett: 60, gewicht: 1000, durchmesser: 1.75, link: '', foto: null }) };
+    const feld = (k, titel, art = 'text', mehr = {}) => html`<label class=${mehr.breit ? 'breit' : ''}>${titel}<input id="s-${k}" type=${art} step=${mehr.schritt ?? nothing} ?required=${mehr.pflicht} list=${mehr.liste ?? nothing} .value=${live(String(w[k] ?? ''))}
+      @input=${(e) => { w[k] = art === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; if (k === 'hex') this.requestUpdate(); }}></label>`;
+    const bild = async (e) => {
+      const datei = e.target.files[0];
+      if (!datei) return;
+      this.arbeitet = 'Foto wird hochgeladen …';
+      const foto = await this.versuche(() => this.lager.fotoHochladen(datei));
+      this.arbeitet = '';
+      if (foto) w.foto = foto;
+    };
+    const speichern = async (e) => {
+      e.preventDefault();
+      const { id, angelegt, ...rest } = w;
+      const nummer = await this.tun('sorte_speichern', { sorte: alt ? { id, ...rest } : rest }, alt ? 'Gespeichert' : `${w.farbe} angelegt, mit einer vollen Rolle`);
+      if (nummer) { this.zu(); this.zeige('regal', nummer); }
+    };
+    return { titel: alt ? 'Sorte bearbeiten' : 'Neue Sorte', inhalt: html`<form class="maske" @submit=${speichern}>
+      <div class="bild">${this.feld(w, 'riesig')}<label class="klein knopf">${this.arbeitet || (w.foto ? 'Anderes Foto' : 'Foto wählen')}<input id="s-foto" type="file" accept="image/jpeg,image/png,image/webp" ?disabled=${!!this.arbeitet} @change=${bild}></label>${w.foto ? html`<button type="button" class="text" @click=${() => { w.foto = null; this.requestUpdate(); }}>Entfernen</button>` : nothing}</div>
+      ${feld('hersteller', 'Hersteller', 'text', { pflicht: true, liste: 'hersteller' })}<datalist id="hersteller">${[...new Set(this.d.sorten.map((s) => s.hersteller))].map((h) => html`<option value=${h}></option>`)}</datalist>
+      ${feld('linie', 'Produktlinie')}${feld('farbe', 'Farbname', 'text', { pflicht: true })}${feld('hex', 'Farbe', 'color')}${feld('material', 'Material', 'text', { pflicht: true })}${feld('durchmesser', 'Durchmesser (mm)', 'number', { schritt: '0.05' })}
+      ${feld('duese', 'Düse (°C)', 'number')}${feld('bett', 'Bett (°C)', 'number')}${feld('gewicht', 'Volle Rolle (g)', 'number')}${feld('link', 'Kauflink', 'url', { breit: true })}
+      <div class="tasten breit"><button class="haupt" ?disabled=${!!this.arbeitet}>${alt ? 'Speichern' : 'Anlegen'}</button><button type="button" class="text" @click=${this.zu}>Abbrechen</button>
+        ${alt ? html`<button type="button" class="text rot rechts" @click=${() => { this.zu(); this.sorte = null; this.tun('sorte_loeschen', { id: alt.id }, `${alt.farbe} gelöscht`); }}>Sorte löschen</button>` : nothing}</div></form>` };
+  }
+
+  dlgBackup() {
+    const los = async (e) => {
+      const datei = e.target.files[0];
+      if (!datei) return;
+      this.arbeitet = 'Wird eingespielt …';
+      const i = await this.versuche(() => this.lager.einspielen(datei), (x) => `${x.sorten} Sorten, ${x.rollen} Rollen und ${x.fotos} Fotos übernommen`);
+      this.arbeitet = '';
+      if (i) { this.zu(); this.sorte = null; }
+    };
+    return { titel: 'Backup der App einspielen', inhalt: html`<p>Erstelle in der App unter „Mehr“ ein Backup und wähle hier die ZIP-Datei aus. Fotos, Notizen und Slots kommen mit.</p>
+      ${this.d.sorten.length ? html`<p>Das ersetzt alles, was jetzt auf dieser Seite steht, auch die letzten Drucke. Die App bleibt unverändert.</p>` : nothing}
+      <div class="tasten"><label class="haupt knopf dateiwahl">${this.arbeitet || 'ZIP-Datei wählen'}<input id="backup" type="file" accept=".zip,application/zip,application/octet-stream" ?disabled=${!!this.arbeitet} @change=${los}></label>
+        <button class="text" @click=${this.zu}>Abbrechen</button></div>` };
+  }
+
+  // ---------------------------------------------------------------- Aussehen
+
+  static styles = css`
+    :host { --grund: light-dark(#f3f2f0, #1b1b1c); --flaeche: light-dark(#fff, #242425); --hoch: light-dark(#ebe9e6, #303032); --tief: light-dark(#fff, #161617);
+      --linie: light-dark(#d9d6d1, #3a3a3c); --schrift: light-dark(#1d1c1a, #efedea); --leise: light-dark(#605c56, #aaa69f);
+      --akzent: light-dark(#a94c08, #f08a3c); --fuellung: #b4540d; --hauch: light-dark(#fbe6d6, #3b2818); --rot: light-dark(#b3261e, #ff8f80);
+      display: flex; flex-direction: column; height: 100%; position: relative; container-type: inline-size; background: var(--grund); color: var(--schrift); font: 16px/1.45 'IBM Plex Sans', Roboto, system-ui, sans-serif; overflow: hidden; }
+    *, *::before { box-sizing: border-box; min-width: 0; }
+    h1, h2, h3, p, dl, dd { margin: 0; } h1 { font-size: 30px; line-height: 1.1; } h2 { font-size: 18px; } h3 { font-size: 16px; margin: 18px 0 8px; }
+    small { font-size: 14px; color: var(--leise); } .leise { color: var(--leise); } .rot { color: var(--rot) !important; }
+    svg { flex: none; vertical-align: -4px; }
+    button, select, input, .knopf { font: inherit; color: inherit; border: 1px solid var(--linie); border-radius: 8px; background: var(--flaeche); min-height: 44px; padding: 0 14px; }
+    button, .knopf, select { cursor: pointer; } button, .knopf { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
+    @media (hover: hover) { button:hover, .knopf:hover { border-color: var(--leise); } } button:disabled { opacity: .4; cursor: default; }
+    :focus-visible { outline: 2px solid var(--akzent); outline-offset: 2px; }
+    select, input { background: var(--tief); padding: 0 10px; } select { padding-right: 6px; }
+    .haupt { background: var(--fuellung); border-color: var(--fuellung); color: #fff; font-weight: 600; } .haupt:hover { background: #994508; border-color: #994508; }
+    .klein { font-size: 15px; padding: 0 12px; } .klein.an { color: var(--akzent); border-color: var(--akzent); background: var(--hauch); }
+    .text { background: none; border-color: transparent; color: var(--akzent); padding: 0 6px; } .nurzeichen { width: 44px; padding: 0; background: none; border-color: transparent; color: var(--leise); }
+    .tasten { display: flex; flex-wrap: wrap; gap: 8px; } .rechts { margin-left: auto; }
+
+    header { display: flex; align-items: center; gap: 20px; padding: 10px 20px; background: var(--flaeche); border-bottom: 1px solid var(--linie); }
+    .titel { display: flex; align-items: center; gap: 10px; font-size: 19px; white-space: nowrap; }
+    .marke { display: flex; gap: 2px; padding: 4px; border-radius: 7px; background: light-dark(#2b2a28, #0e0e0f); } .marke u { width: 5px; height: 22px; border-radius: 2px; background: #6b6862; }
+    nav { display: flex; gap: 4px; } nav button { border-color: transparent; background: none; color: var(--leise); } nav button.an { background: var(--hauch); color: var(--akzent); font-weight: 600; }
+    nav i { font: 600 13px/20px inherit; font-style: normal; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--fuellung); color: #fff; }
+    .suche { position: relative; flex: 1 1 200px; max-width: 380px; margin-left: auto; } .suche svg { position: absolute; left: 12px; top: 12px; color: var(--leise); } .suche input { width: 100%; padding-left: 40px; }
+
+    .feld { flex: none; display: block; width: 40px; height: 40px; border-radius: 8px; border: 1px solid light-dark(#0002, #fff3); object-fit: cover; } .feld.riesig { width: 96px; height: 96px; border-radius: 14px; }
+    .leerfeld { display: grid; place-items: center; color: var(--leise); border-style: dashed; border-color: var(--leise); }
+    .wer { flex: 1; display: grid; text-align: left; white-space: normal; } .wer b { overflow-wrap: anywhere; }
+    .wieviel { display: grid; justify-items: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .balken { display: block; height: 6px; border-radius: 3px; background: var(--hoch); overflow: hidden; } .balken u { display: block; height: 100%; border-radius: 3px; background: var(--akzent); } .balken.knapp u { background: var(--rot); }
+    .ort.slot { color: var(--akzent); font-weight: 600; }
+
+    .regal { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 34%) minmax(0, 1fr); }
+    .liste { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--linie); }
+    .leiste { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--linie); } .anzahl { flex: 1; color: var(--leise); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .leiste select { font-size: 15px; }
+    .filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--linie); background: var(--flaeche); align-items: end; } .filter label { display: grid; gap: 4px; font-size: 14px; color: var(--leise); } .filter select { color: var(--schrift); }
+    .zeilen { overflow-y: auto; flex: 1; }
+    .zeile { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 6px 12px; width: 100%; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--linie); border-radius: 0; background: none; align-items: center; }
+    .zeile:hover { background: var(--flaeche); } .zeile.an { background: var(--hauch); } .zeile:focus-visible { outline-offset: -2px; }
+    .alle { grid-column: 2 / -1; display: flex; gap: 4px; } .alle .balken { flex: 1; } .nichts { padding: 32px 20px; color: var(--leise); } .fuss { display: grid; justify-items: center; gap: 8px; padding: 20px 16px 28px; text-align: center; } .menue { margin: 0 -6px 0 -10px; }
+
+    .detail { overflow-y: auto; padding: 28px 32px 90px; display: flex; flex-direction: column; gap: 24px; } .detail > * { width: 100%; max-width: 900px; } .nurschmal { display: none; }
+    .kopf { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; } .kopf .wer { flex: 1 1 180px; gap: 6px; } .kopf p { color: var(--leise); }
+    .menge { font-size: 18px; color: var(--leise); } .menge b { font: 600 44px/1 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: -.03em; color: var(--schrift); margin-right: 6px; }
+    .rollen { display: grid; justify-items: start; } .rolle { width: 100%; display: grid; grid-template-columns: minmax(60px, 1fr) 104px 148px 170px 30px 44px; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--linie); } .rolle .balken { height: 10px; border-radius: 5px; }
+    .rest { display: flex; align-items: center; gap: 6px; color: var(--leise); } .rest input { width: 84px; text-align: right; color: var(--schrift); font-variant-numeric: tabular-nums; } .rolle select { width: 100%; } .tag { font-size: 13px; color: var(--leise); }
+    .spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px 40px; } section > h2 { margin-bottom: 8px; }
+    dl { display: grid; grid-template-columns: 130px 1fr; } dt, dd { padding: 7px 0; } dt { color: var(--leise); } .punkt { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid light-dark(#0002, #fff3); margin-right: 8px; vertical-align: -2px; }
+    .stellen { display: flex; align-items: center; gap: 6px; min-height: 60px; } .stellen span { flex: 1; display: grid; } .stellen .nurzeichen { border-color: var(--linie); font-size: 20px; color: var(--schrift); } .stellen b { width: 28px; text-align: center; }
+    .schalter { appearance: none; width: 50px; min-height: 28px; height: 28px; border-radius: 14px; padding: 0; background: var(--hoch); position: relative; cursor: pointer; transition: background .15s; } .schalter::before { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--leise); transition: transform .15s; } .schalter:checked { background: var(--fuellung); border-color: var(--fuellung); } .schalter:checked::before { transform: translateX(22px); background: #fff; }
+    .sterne { color: light-dark(#a86a00, #ffb93b); white-space: nowrap; } .sterne svg { width: 16px; height: 16px; vertical-align: -2px; margin-right: 1px; } .sterne .aus { color: var(--linie); }
+    .notiz { display: grid; grid-template-columns: auto 1fr 44px; gap: 0 12px; align-items: center; padding: 6px 0 12px; border-top: 1px solid var(--linie); } .notiz p { grid-column: 1 / -1; }
+    .notizneu { display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--linie); padding-top: 14px; } .notizneu input { flex: 1 1 200px; } .sterne.wahl button { width: 34px; padding: 0; border: 0; background: none; color: inherit; } .sterne.wahl button.aus { color: var(--linie); } .sterne.wahl svg { width: 24px; height: 24px; }
+
+    .leer { margin: auto; text-align: center; padding: 40px 20px; max-width: 560px; } .gross { font: 600 clamp(40px, 7cqi, 72px)/1 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: -.04em; margin-bottom: 8px; } .farben { display: flex; height: 120px; margin: 28px 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--linie); } .farben u { box-shadow: inset 0 0 0 1px light-dark(#0001, #fff2); }
+
+    .seite { flex: 1; overflow-y: auto; padding: 24px 24px 90px; } .seite > * { max-width: 1240px; margin-inline: auto; } .schmal > * { max-width: 860px; }
+    .slots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+    .platz { display: grid; grid-template-columns: 1fr auto; gap: 10px 8px; align-content: start; padding: 0 0 14px; border-radius: 14px; overflow: hidden; align-items: start; } .platz .wer { padding-left: 14px; } .platz .wieviel { padding-right: 14px; } .platz .balken { grid-column: 1 / -1; margin: 0 14px; }
+    .flaeche { grid-column: 1 / -1; height: clamp(110px, 17cqi, 210px); display: flex; padding: 10px; border-bottom: 1px solid light-dark(#0002, #fff2); } .flaeche i { font: 600 18px/34px 'IBM Plex Mono', monospace; font-style: normal; width: 34px; height: 34px; border-radius: 8px; text-align: center; background: #111c; color: #fff; }
+    .frei .flaeche { background: repeating-linear-gradient(45deg, var(--hoch) 0 10px, transparent 10px 20px); } .ziel { outline: 3px solid var(--akzent); outline-offset: 2px; }
+    .ablage { margin-top: 30px; border-radius: 14px; } .ablage > p { margin-bottom: 14px; } .kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; } .kachel { padding: 10px 14px 10px 10px; gap: 12px; min-height: 62px; cursor: grab; }
+    .nurfinger { display: none; } @media (pointer: coarse) { .nurfinger { display: inline; } .nurmaus { display: none; } }
+
+    .oben { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; } .seite section { margin-bottom: 30px; }
+    .posten, .teil { display: flex; align-items: center; gap: 12px; padding: 12px 0; } .posten { border-bottom: 1px solid var(--linie); } .posten .wer.text { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 0; color: inherit; } .grund { color: var(--leise); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .druck { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 14px 18px 6px; margin-bottom: 14px; } .druck.frage { border-color: var(--akzent); } .wann { display: grid; grid-template-columns: 1fr auto; } .wann b { overflow-wrap: anywhere; } .wann span { grid-area: 1 / 2; font-variant-numeric: tabular-nums; } .teil { border-top: 1px solid var(--linie); } .wann + .teil { margin-top: 10px; }
+
+    dialog { width: min(560px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; border: 1px solid var(--linie); border-radius: 16px; background: var(--flaeche); color: inherit; } dialog::backdrop { background: #000a; } .inhalt { padding: 18px 20px 20px; } dialog p { margin-bottom: 16px; } dialog .posten { border: 0; padding-top: 0; }
+    .wahl-liste button { display: flex; width: 100%; gap: 12px; padding: 8px 0; border: 0; border-top: 1px solid var(--linie); border-radius: 0; background: none; } .wahl-liste button:hover { background: var(--hauch); }
+    .maske { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .maske label:not(.knopf) { display: grid; gap: 4px; font-size: 15px; color: var(--leise); } .maske input { width: 100%; color: var(--schrift); font-size: 16px; } .maske input[type=color] { padding: 4px; } input[type=file] { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; } .breit, .bild { grid-column: 1 / -1; } .bild { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .bild .knopf, .dateiwahl { position: relative; } .knopf:focus-within { outline: 2px solid var(--akzent); outline-offset: 2px; }
+    .hinweis { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 18px; border-radius: 12px; background: #333130; color: #fff; box-shadow: 0 8px 30px #0006; width: max-content; max-width: calc(100% - 24px); z-index: 5; } .hinweis button { background: none; border: 0; color: #ffb27a; font-weight: 600; }
+
+    @container (max-width: 1100px) { .titel span:last-child { display: none; } header { gap: 12px; } }
+    @container (max-width: 899px) {
+      header { flex-wrap: wrap; gap: 10px; padding: 10px 14px 0; } .suche { max-width: none; margin: 0; flex-basis: 120px; } .neu { width: 44px; padding: 0; } .neu span { display: none; }
+      nav { order: 1; flex: 1 0 calc(100% + 12px); margin: 0 -6px; } nav button { flex: 1 1 auto; padding: 0 6px; border-radius: 0; border-bottom: 3px solid transparent; gap: 6px; } nav button.an { background: none; border-bottom-color: var(--akzent); }
+      .regal { display: block; overflow-y: auto; } .liste { border: 0; } .regal.offen .liste, .regal:not(.offen) .detail { display: none; } .detail { padding: 14px 16px 90px; overflow: visible; } .nurschmal { display: inline-flex; width: auto; align-self: start; margin-left: -6px; }
+      .zeilen { overflow: visible; padding-bottom: 80px; } .rolle { grid-template-columns: 1fr 1fr 44px; gap: 10px; } .rolle .balken { grid-column: 1 / 2; } .rolle .rest { grid-column: 2 / 4; justify-content: end; } .rolle select { width: 100%; max-width: none; } .tag { display: none; }
+      .seite { padding: 18px 16px 90px; } .slots { grid-template-columns: 1fr; gap: 10px; } .platz { grid-template-columns: 76px 1fr auto; grid-template-rows: auto auto; gap: 4px 12px; padding: 0 14px 0 0; align-items: center; } .platz .flaeche { grid-column: 1; grid-row: 1 / 3; height: 84px; border: 0; padding: 8px; } .platz .wer, .platz .wieviel { padding: 0; align-self: end; } .platz .balken { grid-column: 2 / 4; margin: 0; align-self: start; margin-top: 6px; } .platz.frei .wer { grid-row: 1 / 3; align-self: center; }
+      .feld.riesig { width: 72px; height: 72px; } .kopf { gap: 14px; } h1 { font-size: 26px; } .teil { flex-wrap: wrap; } .teil .tasten { width: 100%; } .teil .tasten button { flex: 1; }
+    }
+    @container (max-width: 599px) { .posten:has(.grund) { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; } .posten .grund { grid-area: 2 / 2; font-size: 14px; } .posten .grund ~ .knopf { grid-area: 1 / 3 / 3; } .posten:has(.grund) .feld { grid-row: 1 / 3; } .posten .wer.text { padding: 0; min-height: 0; } }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`;
+}
+customElements.get('filament-seite') ?? customElements.define('filament-seite', FilamentSeite);
