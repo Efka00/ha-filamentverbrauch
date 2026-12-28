@@ -31,14 +31,14 @@ class Beispiel(unittest.TestCase):
     def test_ergebnis_wie_vereinbart(self):
         l = bestand()
         l.abgleichen(deepcopy(BEISPIEL["aenderungen"]))
-        self.assertEqual(BEISPIEL["danach"], l.daten)
+        self.assertEqual(BEISPIEL["danach"], l.fuer_app())
 
     def test_doppelt_geschickt_aendert_nichts_mehr(self):
         # Die Antwort kam nicht an, die App schickt alles noch einmal.
         l = bestand()
         for _ in range(2):
             l.abgleichen(deepcopy(BEISPIEL["aenderungen"]))
-        self.assertEqual(BEISPIEL["danach"], l.daten)
+        self.assertEqual(BEISPIEL["danach"], l.fuer_app())
 
 
 class Regeln(unittest.TestCase):
@@ -151,7 +151,7 @@ class Regeln(unittest.TestCase):
             l = bestand()
             with self.subTest(muell), self.assertRaises(lager.LagerFehler):
                 l.abgleichen(muell)
-            self.assertEqual((BEISPIEL["daten"], 0), (l.daten, l.marke))
+            self.assertEqual((BEISPIEL["daten"], 0), (l.fuer_app(), l.marke))
 
 
 if __name__ == "__main__":

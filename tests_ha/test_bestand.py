@@ -1,5 +1,6 @@
 """Bestand und Seite in Home Assistant: Befehle, Fotos, Backup, Abzug nach dem Druck."""
 
+from copy import deepcopy
 import io
 import json
 from pathlib import Path
@@ -14,6 +15,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from custom_components.filamentverbrauch.bestand import BESTAND, Bestand
 from custom_components.filamentverbrauch.const import DOMAIN
 from custom_components.filamentverbrauch.seite import PFAD
+from test_abgleich import BEISPIEL
 from test_backup import DATEN, mit, zippen
 
 from .test_ablauf import SLOT_2_30G
@@ -216,3 +218,23 @@ async def test_druck_wird_von_der_rolle_abgezogen(hass, ablauf, drucker):
     await ablauf.abfragen("FINISHED")
     assert (lager.daten["rollen"][0]["rest"], lager.daten["rollen"][0]["status"]) == (970, "angebrochen")
     assert lager.daten["drucke"][0]["datei"] == "Teil.gcode"
+
+
+async def test_bestand_aus_0_3_0_bekommt_statistik_und_behaelt_alles(hass, hass_storage):
+    alt = deepcopy(BEISPIEL["daten"])
+    hass_storage[f"{DOMAIN}.bestand"] = {"version": 1, "minor_version": 1, "key": f"{DOMAIN}.bestand", "data": deepcopy(alt)}
+    assert await async_setup_component(hass, DOMAIN, {})
+    lager = hass.data[BESTAND].lager
+    assert lager.fuer_app() == alt
+    assert [(v["sorte"], v["gramm"], v["tag"]) for v in lager.daten["verbrauch"]] == [(1, 62, "2026-12-28")]
+    assert lager.daten["orte"] == []
+
+
+async def test_lagerorte_ueber_die_seite_aber_nicht_in_der_app(hass, seite):
+    sorte = await seite.tun("sorte_speichern", sorte=ROT)
+    rolle = hass.data[BESTAND].lager.daten["rollen"][0]["id"]
+    ort = await seite.tun("ort_neu", name="Keller")
+    await seite.tun("rolle_ort", id=rolle, slot=None, lager=ort)
+    assert hass.data[BESTAND].lager.daten["rollen"][0]["lager"] == ort
+    antwort = hass.data[BESTAND].abgleichen(None, None)["daten"]
+    assert "orte" not in antwort and antwort["rollen"][0]["sorte"] == sorte

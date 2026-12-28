@@ -1,8 +1,8 @@
-// Die Filament-Seite: Regal, Slots, Nachkaufen, Drucke.
+// Die Filament-Seite: Regal, Slots, Nachkaufen, Drucke, Statistik.
 // Bekommt ein „lager“ (siehe panel.js) und weiß nicht, woher die Daten kommen.
 // Aussehen nach dem Vorbild von Spoolman (https://github.com/Donkie/Spoolman), Code eigenständig.
 import { LitElement, html, svg, css, nothing, repeat, live, classMap } from './lit.js';
-import { SLOTS, STATUS, STATUSNAME, farbrang, geschaetzt, lage, rest, summe, volleImRegal } from './regeln.js';
+import { SLOTS, STATUS, STATUSNAME, ZEITRAEUME, farbrang, geschaetzt, lage, rangliste, rest, summe, volleImRegal } from './regeln.js';
 
 const zahl = new Intl.NumberFormat('de-DE');
 const g = (n) => `${zahl.format(Math.round(n))} g`;
@@ -31,6 +31,7 @@ const Z = {
   raus: 'M14 5h5v5M19 5l-8 8M17 14v5H5V7h5',
   kopie: 'M9 9h10v11H9zM5 15V4h10',
   handy: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+  kiste: 'M4 9l2-5h12l2 5v11H4zM4 9h16M10 13h4',
   stern: 'M12 4l2.4 5l5.6.7l-4.1 3.8l1.1 5.5l-5-2.8l-5 2.8l1.1-5.5L4 9.7l5.600-.7z',
 };
 
@@ -40,6 +41,7 @@ class FilamentSeite extends LitElement {
     ansicht: { state: true }, sorte: { state: true }, text: { state: true }, filter: { state: true },
     filterOffen: { state: true }, sortierung: { state: true }, dialog: { state: true }, hinweis: { state: true },
     ziel: { state: true }, sterne: { state: true }, menue: { type: Boolean }, arbeitet: { state: true },
+    zeitraum: { state: true }, nachTon: { state: true },
   };
 
   constructor() {
@@ -47,6 +49,7 @@ class FilamentSeite extends LitElement {
     Object.assign(this, {
       ansicht: 'regal', sorte: null, text: '', filter: { status: '', hersteller: '', ort: '' },
       filterOffen: false, sortierung: 'farbe', dialog: null, hinweis: null, ziel: null, sterne: 0, menue: false, arbeitet: '',
+      zeitraum: 'alles', nachTon: false,
     });
   }
 
@@ -68,6 +71,12 @@ class FilamentSeite extends LitElement {
   sorteVon(r) { return this.d.sorten.find((s) => s.id === r.sorte); }
   rolleVon(id) { return this.d.rollen.find((r) => r.id === id); }
   imSlot(n) { return this.d.rollen.find((r) => r.slot === n); }
+
+  /** Alle Lagerorte. „Regal“ gibt es immer, dort liegt alles ohne eigenen Ort. */
+  get orte() { return [{ id: null, name: 'Regal' }, ...this.d.orte]; }
+  lagerort(id) { return (this.orte.find((o) => o.id === (id ?? null)) ?? this.orte[0]).name; }
+  /** Beschriftung, wenn eine Rolle aus dem Drucker an ihren Ort zurückkommt. */
+  zurueck(r) { const ort = this.lagerort(r.lager); return ort === 'Regal' ? 'Ins Regal' : `Zurück: ${ort}`; }
 
   /** Unten kurz Bescheid geben, nach einer Änderung mit „Rückgängig“. */
   melde(text, zurueck = false) {
@@ -96,11 +105,14 @@ class FilamentSeite extends LitElement {
     this.renderRoot.querySelector('main')?.scrollTo(0, 0);
   }
 
-  /** Rolle in einen Slot legen. Steckt dort schon eine, wird gefragt; zwischen zwei Slots wird getauscht. */
-  einlegen(id, slot) {
+  /**
+   * Rolle in einen Slot legen. Steckt dort schon eine, wird gefragt; zwischen zwei Slots wird getauscht.
+   * Ohne Slot kommt sie an den Lagerort `lager` (null = Regal), ohne Angabe an ihren bisherigen.
+   */
+  einlegen(id, slot, lager = this.rolleVon(id).lager ?? null) {
     const r = this.rolleVon(id), alte = slot && this.imSlot(slot), wer = this.sorteVon(r).farbe;
-    if (r.slot === slot) return;
-    if (!slot) return this.tun('rolle_ort', { id, slot: null }, `${wer} liegt im Regal`);
+    if (slot ? r.slot === slot : !r.slot && lager === (r.lager ?? null)) return;
+    if (!slot) return this.tun('rolle_ort', { id, slot: null, lager }, lager ? `${wer} liegt jetzt in „${this.lagerort(lager)}“` : `${wer} liegt im Regal`);
     if (alte && r.slot) return this.tun('rolle_ort', { id, slot, alte: 'tausch' }, `Slot ${r.slot} und Slot ${slot} getauscht`);
     if (alte) { this.dialog = { art: 'belegt', id, slot }; return; }
     this.tun('rolle_ort', { id, slot }, `${wer} steckt in Slot ${slot}`);
@@ -116,14 +128,16 @@ class FilamentSeite extends LitElement {
     return { kaufen: teil('kaufen'), bald: teil('bald'), wenig: teil('wenig') };
   }
 
+  get filterOrte() { return [...this.orte.map((o) => [`o${o.id ?? ''}`, o.name]), ['drucker', 'Drucker']]; }
   get liste() {
-    const { status, hersteller, ort } = this.filter;
+    const { status, hersteller } = this.filter;
+    const ort = this.filterOrte.some(([k]) => k === this.filter.ort) && this.filter.ort;
     const worte = this.text.toLowerCase().split(/\s+/).filter(Boolean);
     const treffer = this.d.sorten.map((s) => ({ s, rollen: this.rollenVon(s.id) })).filter(({ s, rollen }) => {
       const heu = `${name(s)} ${s.farbe} ${s.material}`.toLowerCase();
       return worte.every((w) => heu.includes(w)) && (!hersteller || s.hersteller === hersteller)
         && (!status || rollen.some((r) => r.status === status))
-        && (!ort || rollen.some((r) => (ort === 'drucker' ? r.slot : !r.slot)));
+        && (!ort || rollen.some((r) => (r.slot ? ort === 'drucker' : ort === `o${r.lager ?? ''}`)));
     });
     const nach = {
       farbe: (a, b) => farbrang(a.s.hex) - farbrang(b.s.hex),
@@ -142,7 +156,7 @@ class FilamentSeite extends LitElement {
     }
     const { kaufen, bald, wenig } = this.einkauf;
     const marke = { nachkaufen: kaufen.length + bald.length + wenig.length, drucke: this.offeneFragen };
-    const reiter = [['regal', 'Regal'], ['slots', 'Slots'], ['nachkaufen', 'Nachkaufen'], ['drucke', 'Drucke']];
+    const reiter = [['regal', 'Regal'], ['slots', 'Slots'], ['nachkaufen', 'Nachkaufen'], ['drucke', 'Drucke'], ['statistik', 'Statistik']];
     return html`
       <header>
         ${this.menueKnopf()}<b class="titel">${this.zeichenMarke()}<span>Filament-Regal</span></b>
@@ -153,7 +167,7 @@ class FilamentSeite extends LitElement {
           .value=${live(this.text)} @input=${(e) => { this.text = e.target.value; if (this.ansicht !== 'regal') this.zeige('regal', null); else if (this.text && this.offsetWidth < 900) this.sorte = null; }}></label>
         <button class="haupt neu" @click=${() => (this.dialog = { art: 'sorte', sorte: null })}>${zeichen(Z.plus)}<span>Neue Sorte</span></button>
       </header>
-      ${{ regal: () => this.regal(), slots: () => this.slots(), nachkaufen: () => this.nachkaufen(), drucke: () => this.drucke() }[this.ansicht]()}
+      ${{ regal: () => this.regal(), slots: () => this.slots(), nachkaufen: () => this.nachkaufen(), drucke: () => this.drucke(), statistik: () => this.statistik() }[this.ansicht]()}
       ${this.dialog ? this.dialogRahmen() : nothing}
       ${this.hinweis && !this.dialog ? html`<div class="hinweis" role="status"><span>${this.hinweis.text}</span>${this.hinweis.zurueck ? html`<button @click=${this.rueckgaengig}>Rückgängig</button>` : nothing}</div>` : nothing}`;
   }
@@ -176,7 +190,7 @@ class FilamentSeite extends LitElement {
     const p = Math.min(100, (100 * rest(r)) / (s.gewicht || 1000));
     return html`<span class="balken ${knapp(r) ? 'knapp' : ''}"><u style="width:${p}%"></u></span>`;
   }
-  ort(r) { return r.slot ? html`<span class="ort slot">Slot ${r.slot}</span>` : html`<span class="ort">Regal</span>`; }
+  ort(r) { return r.slot ? html`<span class="ort slot">Slot ${r.slot}</span>` : html`<span class="ort">${this.lagerort(r.lager)}</span>`; }
 
   // ---------------------------------------------------------------- Regal
 
@@ -196,14 +210,15 @@ class FilamentSeite extends LitElement {
         ${this.filterOffen ? html`<div class="filter">
           ${auswahl('status', 'Status', STATUS.map(([k, n]) => [k, n]))}
           ${auswahl('hersteller', 'Hersteller', [...new Set(this.d.sorten.map((s) => s.hersteller))].sort().map((h) => [h, h]))}
-          ${auswahl('ort', 'Ort', [['regal', 'Regal'], ['drucker', 'Drucker']])}
+          ${auswahl('ort', 'Ort', this.filterOrte)}
           ${aktiv ? html`<button class="text" @click=${() => (this.filter = { status: '', hersteller: '', ort: '' })}>Zurücksetzen</button>` : nothing}</div>` : nothing}
         <div class="zeilen">
           ${repeat(liste, (e) => e.s.id, (e) => this.zeile(e))}
           ${liste.length ? nothing : html`<p class="nichts">${this.d.sorten.length ? 'Keine Sorte passt dazu. Ändere die Suche oder setze den Filter zurück.' : 'Noch keine Sorte da. Verbinde unten deine App oder leg eine neue Sorte an.'}</p>`}
-          ${this.lager.darfVerwalten ? html`<div class="fuss"><button class="klein" @click=${this.appOeffnen}>${zeichen(Z.handy)}App verbinden</button>
+          <div class="fuss"><button class="klein" @click=${this.orteOeffnen}>${zeichen(Z.kiste)}Lagerorte</button>
+          ${this.lager.darfVerwalten ? html`<button class="klein" @click=${this.appOeffnen}>${zeichen(Z.handy)}App verbinden</button>
             <button class="klein" @click=${() => (this.dialog = { art: 'backup' })}>${zeichen(Z.kopie)}Backup der App einspielen</button>
-            ${this.d.backup ? html`<small>Zuletzt eingespielt: Backup vom ${tag(this.d.backup)}, ${uhr(this.d.backup)} Uhr</small>` : nothing}</div>` : nothing}
+            ${this.d.backup ? html`<small>Zuletzt eingespielt: Backup vom ${tag(this.d.backup)}, ${uhr(this.d.backup)} Uhr</small>` : nothing}` : nothing}</div>
         </div>
       </section>
       <main class="detail">${gewaehlt ? this.detail(gewaehlt) : this.uebersicht()}</main></div>`;
@@ -246,8 +261,10 @@ class FilamentSeite extends LitElement {
           @change=${(e) => { if (e.target.value === '') return this.requestUpdate(); const n = Math.min(5000, Math.max(0, Math.round(+e.target.value || 0))); this.tun('rolle_rest', { id: r.id, rest: n }, `Restmenge: ${g(n)}`); }}>g</label>
         <select id="status-${r.id}" aria-label="Status" @change=${(e) => this.tun('rolle_status', { id: r.id, status: e.target.value }, `Status: ${STATUSNAME[e.target.value]}`)}>
           ${STATUS.map(([k, n]) => html`<option value=${k} .selected=${live(r.status === k)}>${n}</option>`)}</select>
-        <select id="ort-${r.id}" aria-label="Ort" @change=${(e) => { this.einlegen(r.id, +e.target.value || null); this.requestUpdate(); }}>
-          <option value="" .selected=${live(!r.slot)}>Regal</option>${SLOTS.map((n) => { const x = this.imSlot(n); return html`<option value=${n} .selected=${live(r.slot === n)}>Slot ${n}${x && x !== r ? ` (${this.sorteVon(x).farbe})` : ''}</option>`; })}</select>
+        <select id="ort-${r.id}" aria-label="Ort" @change=${(e) => { const [art, n] = [e.target.value[0], +e.target.value.slice(1) || null]; if (art === '+') this.orteOeffnen(); else if (art === 's') this.einlegen(r.id, n); else this.einlegen(r.id, null, n); this.requestUpdate(); }}>
+          ${this.orte.map((o) => html`<option value="o${o.id ?? ''}" .selected=${live(!r.slot && (r.lager ?? null) === o.id)}>${o.name}</option>`)}
+          ${SLOTS.map((n) => { const x = this.imSlot(n); return html`<option value="s${n}" .selected=${live(r.slot === n)}>Slot ${n}${x && x !== r ? ` (${this.sorteVon(x).farbe})` : ''}</option>`; })}
+          <option value="+">Lagerorte bearbeiten …</option></select>
         <span class="tag" title=${r.tag ? 'NFC-Tag ist verknüpft' : 'Kein NFC-Tag'}>${r.tag ? 'NFC' : ''}</span>
         <button class="nurzeichen" aria-label="Rolle löschen" title="Rolle löschen" @click=${() => this.tun('rolle_loeschen', { id: r.id }, 'Rolle gelöscht')}>${zeichen(Z.tonne)}</button></div>`)}
         <button class="text" @click=${() => this.tun('rolle_neu', { sorte: s.id }, 'Volle Rolle hinzugefügt')}>${zeichen(Z.plus)}Volle Rolle hinzufügen</button></div>
@@ -256,7 +273,7 @@ class FilamentSeite extends LitElement {
           ${wert('Material', s.material)}${wert('Farbwert', html`<span class="punkt" style="background:${s.hex}"></span>${s.hex.toUpperCase()}`)}
           ${wert('Durchmesser', `${zahl.format(s.durchmesser)} mm`)}${wert('Düse', s.duese && `${s.duese} °C`)}${wert('Bett', s.bett && `${s.bett} °C`)}${wert('Volle Rolle', s.gewicht && g(s.gewicht))}</dl></section>
         <section><h2>Nachkaufen</h2>
-          <div class="stellen"><span>Mindestbestand<small>${s.min_voll ? `${volleImRegal(rollen)} von ${s.min_voll} voll im Regal` : 'aus'}</small></span>
+          <div class="stellen"><span>Mindestbestand<small>${s.min_voll ? `${volleImRegal(rollen)} von ${s.min_voll} voll auf Lager` : 'aus'}</small></span>
             <button class="nurzeichen" aria-label="Weniger" ?disabled=${!s.min_voll} @click=${() => this.tun('sorte_speichern', { sorte: { id: s.id, min_voll: s.min_voll - 1 } })}>−</button><b>${s.min_voll}</b>
             <button class="nurzeichen" aria-label="Mehr" ?disabled=${s.min_voll >= 9} @click=${() => this.tun('sorte_speichern', { sorte: { id: s.id, min_voll: s.min_voll + 1 } })}>+</button></div>
           <label class="stellen"><span>Nicht mehr kaufen<small>kommt nie auf die Nachkaufliste</small></span>
@@ -278,18 +295,19 @@ class FilamentSeite extends LitElement {
       ende: () => { this.gezogen = null; this.ziel = null; },
     };
   }
-  ablegen(ziel, slot) {
+  ablegen(ziel, slot, lager) {
     return {
       ueber: (e) => { if (!this.gezogen) return; e.preventDefault(); if (this.ziel !== ziel) this.ziel = ziel; },
       weg: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) this.ziel = null; },
-      los: (e) => { e.preventDefault(); const id = this.gezogen; this.ziel = null; this.gezogen = null; if (id) this.einlegen(id, slot); },
+      los: (e) => { e.preventDefault(); const id = this.gezogen; this.ziel = null; this.gezogen = null; if (id) this.einlegen(id, slot, lager); },
     };
   }
 
   slots() {
-    const regal = this.d.rollen.filter((r) => !r.slot && r.status !== 'leer').map((r) => ({ r, s: this.sorteVon(r) }))
+    const frei = this.d.rollen.filter((r) => !r.slot && r.status !== 'leer').map((r) => ({ r, s: this.sorteVon(r) }))
       .sort((a, b) => farbrang(a.s.hex) - farbrang(b.s.hex) || rest(a.r) - rest(b.r));
-    const ab = this.ablegen('regal', null);
+    // Das Regal ist meist am vollsten und kommt zuletzt, so sind die anderen Orte beim Ziehen nah.
+    const [regal, ...eigene] = this.orte, orte = [...eigene, regal];
     return html`<main class="seite">
       <div class="slots">${SLOTS.map((n) => {
         const r = this.imSlot(n), s = r && this.sorteVon(r), z = r && this.ziehen(r), a = this.ablegen(n, n);
@@ -299,10 +317,13 @@ class FilamentSeite extends LitElement {
           <span class="flaeche" style=${s ? `background:${s.hex}` : ''}><i>${n}</i></span>
           <span class="wer"><b>${s ? s.farbe : 'Frei'}</b><small>${s ? name(s) : 'Rolle einlegen'}</small></span>
           ${r ? html`<span class="wieviel ${knapp(r) ? 'rot' : ''}">${menge([r])}</span>${this.balken(r, s)}` : nothing}</button>`; })}</div>
-      <section class="ablage ${this.ziel === 'regal' ? 'ziel' : ''}" @dragover=${ab.ueber} @dragleave=${ab.weg} @drop=${ab.los}>
-        <h2>Im Regal</h2><p class="leise"><span class="nurmaus">Zieh eine Rolle auf einen Slot oder klick den Slot an.</span><span class="nurfinger">Tipp auf einen Slot, um eine Rolle einzulegen.</span></p>
-        <div class="kacheln">${regal.map(({ r, s }) => { const z = this.ziehen(r); return html`<button class="kachel" draggable="true" @dragstart=${z.los} @dragend=${z.ende} @click=${() => this.zeige('regal', s.id)}>
-          ${this.feld(s)}<span class="wer"><b>${s.farbe}</b><small>${name(s)}</small></span><span class="wieviel ${knapp(r) ? 'rot' : ''}">${menge([r])}</span></button>`; })}</div></section></main>`;
+      <div class="oben lagerkopf"><p class="leise"><span class="nurmaus">Zieh eine Rolle auf einen Slot${orte.length > 1 ? ' oder einen Lagerort' : ''}, oder klick den Slot an.</span><span class="nurfinger">Tipp auf einen Slot, um eine Rolle einzulegen.</span></p>
+        <button class="klein" @click=${this.orteOeffnen}>${zeichen(Z.kiste)}Lagerorte</button></div>
+      ${orte.map((o) => { const ziel = `o${o.id}`, ab = this.ablegen(ziel, null, o.id), hier = frei.filter(({ r }) => (r.lager ?? null) === o.id); return html`<section class="ablage ${this.ziel === ziel ? 'ziel' : ''}" aria-label=${o.name} @dragover=${ab.ueber} @dragleave=${ab.weg} @drop=${ab.los}>
+        <h2>${orte.length > 1 ? o.name : 'Im Regal'}</h2>
+        ${hier.length ? nothing : html`<p class="leise">Hier liegt gerade nichts.</p>`}
+        <div class="kacheln">${hier.map(({ r, s }) => { const z = this.ziehen(r); return html`<button class="kachel" draggable="true" @dragstart=${z.los} @dragend=${z.ende} @click=${() => this.zeige('regal', s.id)}>
+          ${this.feld(s)}<span class="wer"><b>${s.farbe}</b><small>${name(s)}</small></span><span class="wieviel ${knapp(r) ? 'rot' : ''}">${menge([r])}</span></button>`; })}</div></section>`; })}</main>`;
   }
 
   // ---------------------------------------------------------------- Nachkaufen
@@ -318,7 +339,7 @@ class FilamentSeite extends LitElement {
         <div class="oben"><h1>Nachkaufen</h1><button class="klein" @click=${this.kopieren}>${zeichen(Z.kopie)}${this.kopiert ? 'Kopiert' : 'Liste kopieren'}</button></div>`}
       ${teil('Jetzt', 'Leer oder zum Nachkaufen markiert', e.kaufen, uebrig)}
       ${teil('Bald fällig', 'Nur noch fast leere Rollen', e.bald, uebrig)}
-      ${teil('Mindestbestand', 'Zu wenig volle Rollen im Regal', e.wenig, (s, rollen) => `${volleImRegal(rollen)} von ${s.min_voll} voll`)}</main>`;
+      ${teil('Mindestbestand', 'Zu wenig volle Rollen auf Lager', e.wenig, (s, rollen) => `${volleImRegal(rollen)} von ${s.min_voll} voll`)}</main>`;
   }
   async kopieren() {
     const { kaufen, bald, wenig } = this.einkauf;
@@ -345,13 +366,34 @@ class FilamentSeite extends LitElement {
             : html`<button class=${t.stand === 'offen' ? 'haupt klein' : 'klein'} @click=${wahl(p, i)}>Rolle wählen</button>${t.stand === 'offen' ? html`<button class="klein" @click=${() => this.tun('teil_nicht', { druck: p.id, teil: i }, 'Wird nicht abgezogen')}>Nicht abziehen</button>` : nothing}`}</span></div>`; })}</article>`; })}</main>`;
   }
 
+  // ---------------------------------------------------------------- Statistik
+
+  statistik() {
+    const { verbrauch } = this.d;
+    if (!verbrauch.length) return html`<main class="seite schmal"><div class="leer"><p class="gross">Noch nichts verbraucht</p><p class="leise">Nach dem nächsten Druck steht hier, welche Farbe du am meisten nimmst.</p></div></main>`;
+    const liste = rangliste(this.d, this.zeitraum, this.nachTon), erste = liste[0];
+    const titel = (e) => (this.nachTon ? e.k : e.sorten[0].farbe);
+    const wer = (e) => (this.nachTon ? e.sorten.map((s) => `${s.farbe} (${name(s)})`).join(', ') : name(e.sorten[0]));
+    const drucke = (n) => (n === 1 ? '1 Druck' : `${n} Drucke`);
+    const wahl = (was, werte) => html`<div class="umschalter" role="group">${werte.map(([k, n]) => html`<button class=${classMap({ an: this[was] === k })} aria-pressed=${this[was] === k ? 'true' : 'false'} @click=${() => (this[was] = k)}>${n}</button>`)}</div>`;
+    const zeile = (e) => html`${this.feld(e.sorten[0])}<span class="wer"><b>${titel(e)}</b><small>${wer(e)}</small></span>
+      <span class="wieviel"><b>${g(e.gramm)}</b><small>${drucke(e.drucke)}</small></span>
+      <span class="streifen" aria-hidden="true"><u style="background:${e.sorten[0].hex};width:${(100 * e.gramm) / erste.gramm}%"></u></span>`;
+    return html`<main class="seite schmal"><div class="oben"><h1>Statistik</h1></div>
+      <div class="tasten schalterzeile">${wahl('zeitraum', ZEITRAEUME)}${wahl('nachTon', [[false, 'Sorten'], [true, 'Farbtöne']])}</div>
+      ${erste ? html`<div class="sieger">${this.feld(erste.sorten[0], 'riesig')}<div class="wer"><small>Am meisten genommen</small><h2>${titel(erste)}</h2><p class="menge"><b>${g(erste.gramm)}</b></p></div></div>
+        <ol class="rang">${liste.map((e) => html`<li>${!this.nachTon && this.d.sorten.includes(e.sorten[0]) ? html`<button @click=${() => this.zeige('regal', e.k)}>${zeile(e)}</button>` : html`<div>${zeile(e)}</div>`}</li>`)}</ol>`
+        : html`<p class="nichts">In diesem Zeitraum wurde noch nichts abgezogen.</p>`}
+      <p class="leise">Gezählt wird, was nach Drucken abgezogen wurde, seit dem ${tag(`${verbrauch.map((v) => v.tag).sort()[0]}T12:00`)}. Gelöschte Rollen und Sorten zählen weiter mit.</p></main>`;
+  }
+
   // ---------------------------------------------------------------- Dialoge
 
   zu() { this.dialog = null; if (this.hinweis && !this.hinweis.zurueck) this.hinweis = null; }
   dialogRahmen() {
-    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), app: () => this.dlgApp() }[this.dialog.art]();
+    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), app: () => this.dlgApp(), orte: () => this.dlgOrte() }[this.dialog.art]();
     return html`<dialog @close=${this.zu} @click=${(e) => e.target.localName === 'dialog' && this.zu()} aria-label=${titel}>
-      <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${this.hinweis && !this.hinweis.zurueck ? html`<p class="rot" role="alert">${this.hinweis.text}</p>` : nothing}${inhalt}</div></dialog>`;
+      <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${!this.hinweis ? nothing : this.hinweis.zurueck ? html`<p role="status">${this.hinweis.text} <button class="text" @click=${this.rueckgaengig}>Rückgängig</button></p>` : html`<p class="rot" role="alert">${this.hinweis.text}</p>`}${inhalt}</div></dialog>`;
   }
   rollenwahl(rollen, los) {
     return html`<div class="wahl-liste">${rollen.map((r) => ({ r, s: this.sorteVon(r) })).sort((a, b) => !!b.r.slot - !!a.r.slot || (a.r.slot ?? 0) - (b.r.slot ?? 0) || farbrang(a.s.hex) - farbrang(b.s.hex))
@@ -361,13 +403,13 @@ class FilamentSeite extends LitElement {
     const { id, slot } = this.dialog, neu = this.sorteVon(this.rolleVon(id)), alt = this.sorteVon(this.imSlot(slot) ?? this.rolleVon(id));
     const los = (alte) => () => { this.zu(); this.tun('rolle_ort', { id, slot, alte }, `${neu.farbe} steckt in Slot ${slot}`); };
     return { titel: `Slot ${slot} ist belegt`, inhalt: html`<p>Dort steckt ${alt.farbe}. Was passiert mit der Rolle, wenn ${neu.farbe} hineinkommt?</p>
-      <div class="tasten"><button class="haupt" @click=${los('regal')}>Ins Regal</button><button @click=${los('leer')}>Sie ist leer</button><button class="text" @click=${this.zu}>Abbrechen</button></div>` };
+      <div class="tasten"><button class="haupt" @click=${los('regal')}>${this.zurueck(this.imSlot(slot) ?? this.rolleVon(id))}</button><button @click=${los('leer')}>Sie ist leer</button><button class="text" @click=${this.zu}>Abbrechen</button></div>` };
   }
   dlgSlot() {
     const n = this.dialog.slot, r = this.imSlot(n), s = r && this.sorteVon(r);
     return { titel: `Slot ${n}`, inhalt: html`
       ${r ? html`<div class="posten">${this.feld(s)}<span class="wer"><b>${s.farbe}</b><small>${name(s)}, ${menge([r])}</small></span></div>
-        <div class="tasten"><button class="klein" @click=${() => { this.zu(); this.einlegen(r.id, null); }}>Ins Regal</button><button class="klein" @click=${() => { this.zu(); this.tun('rolle_status', { id: r.id, status: 'leer' }, `${s.farbe} ist leer`); }}>Ist leer</button>
+        <div class="tasten"><button class="klein" @click=${() => { this.zu(); this.einlegen(r.id, null); }}>${this.zurueck(r)}</button><button class="klein" @click=${() => { this.zu(); this.tun('rolle_status', { id: r.id, status: 'leer' }, `${s.farbe} ist leer`); }}>Ist leer</button>
         <button class="klein" @click=${() => { this.zu(); this.zeige('regal', s.id); }}>Details</button></div><h3>Andere Rolle einlegen</h3>` : html`<h3>Rolle einlegen</h3>`}
       ${this.rollenwahl(this.d.rollen.filter((x) => x !== r && x.status !== 'leer' && !x.slot), (x) => this.einlegen(x.id, n))}` };
   }
@@ -401,6 +443,22 @@ class FilamentSeite extends LitElement {
       ${feld('duese', 'Düse (°C)', 'number')}${feld('bett', 'Bett (°C)', 'number')}${feld('gewicht', 'Volle Rolle (g)', 'number')}${feld('link', 'Kauflink', 'url', { breit: true })}
       <div class="tasten breit"><button class="haupt" ?disabled=${!!this.arbeitet}>${alt ? 'Speichern' : 'Anlegen'}</button><button type="button" class="text" @click=${this.zu}>Abbrechen</button>
         ${alt ? html`<button type="button" class="text rot rechts" @click=${() => { this.zu(); this.sorte = null; this.tun('sorte_loeschen', { id: alt.id }, `${alt.farbe} gelöscht`); }}>Sorte löschen</button>` : nothing}</div></form>` };
+  }
+
+  orteOeffnen() { this.dialog = { art: 'orte' }; }
+  dlgOrte() {
+    const hier = (id) => { const n = this.d.rollen.filter((r) => (r.lager ?? null) === id && !r.slot && r.status !== 'leer').length; return n === 1 ? '1 Rolle' : `${n} Rollen`; };
+    const neu = async (e) => {
+      e.preventDefault();
+      const feld = e.target.name_;
+      if (await this.tun('ort_neu', { name: feld.value }, `${feld.value.trim()} ist angelegt`)) feld.value = '';
+      feld.focus();
+    };
+    return { titel: 'Lagerorte', inhalt: html`<p>Den Ort wählst du bei jeder Rolle aus. Nimmst du sie aus dem Drucker, liegt sie wieder dort.</p>
+      <div class="ortsliste"><div><span class="wer"><b>Regal</b><small>immer da, ${hier(null)}</small></span></div>
+        ${repeat(this.d.orte, (o) => o.id, (o) => html`<div><input aria-label="Name" maxlength="40" .value=${live(o.name)} @change=${async (e) => { await this.tun('ort_umbenennen', { id: o.id, name: e.target.value }, 'Umbenannt'); this.requestUpdate(); }}>
+          <small>${hier(o.id)}</small><button class="nurzeichen" aria-label="${o.name} entfernen" title="Entfernen" @click=${() => this.tun('ort_loeschen', { id: o.id }, `${o.name} ist entfernt, die Rollen liegen im Regal.`)}>${zeichen(Z.tonne)}</button></div>`)}</div>
+      <form class="notizneu" @submit=${neu}><input name="name_" id="ort-neu" maxlength="40" required placeholder="Neuer Ort, z. B. Trockenbox" aria-label="Neuer Lagerort"><button class="haupt">Hinzufügen</button></form>` };
   }
 
   dlgBackup() {
@@ -515,6 +573,13 @@ class FilamentSeite extends LitElement {
     .posten, .teil { display: flex; align-items: center; gap: 12px; padding: 12px 0; } .posten { border-bottom: 1px solid var(--linie); } .posten .wer.text { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 0; color: inherit; } .grund { color: var(--leise); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .druck { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 14px 18px 6px; margin-bottom: 14px; } .druck.frage { border-color: var(--akzent); } .wann { display: grid; grid-template-columns: 1fr auto; } .wann b { overflow-wrap: anywhere; } .wann span { grid-area: 1 / 2; font-variant-numeric: tabular-nums; } .teil { border-top: 1px solid var(--linie); } .wann + .teil { margin-top: 10px; }
 
+    .umschalter { display: flex; border: 1px solid var(--linie); border-radius: 8px; background: var(--flaeche); overflow: hidden; } .umschalter button { border: 0; border-radius: 0; background: none; color: var(--leise); min-height: 42px; font-size: 15px; } .umschalter button.an { background: var(--hauch); color: var(--akzent); font-weight: 600; } .umschalter button:focus-visible { outline-offset: -2px; } .schalterzeile { margin-bottom: 24px; }
+    .sieger { display: flex; align-items: center; gap: 20px; margin-bottom: 22px; } .sieger h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; } .sieger .menge b { font-size: 32px; }
+    .rang { list-style: none; margin: 0 auto 20px; padding: 0; } .rang li { border-top: 1px solid var(--linie); } .rang li > * { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; width: 100%; padding: 12px 0; border: 0; border-radius: 0; background: none; text-align: left; } .rang button:hover { background: var(--flaeche); }
+    .streifen { grid-column: 2 / -1; height: 14px; } .streifen u { display: block; height: 100%; min-width: 4px; border-radius: 0 4px 4px 0; box-shadow: inset 0 0 0 1px light-dark(#0003, #fff4); }
+    .lagerkopf { margin: 28px auto 0; } .lagerkopf button { flex: none; } @media (max-width: 460px) { .schalterzeile .umschalter { flex: 1 1 100%; } } .lagerkopf + .ablage { margin-top: 10px; } .ablage .leise { margin-bottom: 4px; }
+    .ortsliste { margin-bottom: 14px; } .ortsliste > div { display: flex; align-items: center; gap: 10px; min-height: 60px; border-top: 1px solid var(--linie); } .ortsliste input { flex: 1; } .ortsliste small { white-space: nowrap; }
+
     dialog { width: min(560px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; border: 1px solid var(--linie); border-radius: 16px; background: var(--flaeche); color: inherit; } dialog::backdrop { background: #000a; } .inhalt { padding: 18px 20px 20px; } dialog p { margin-bottom: 16px; } dialog .tasten + p { margin-top: 14px; } dialog .posten { border: 0; padding-top: 0; }
     .wahl-liste button { display: flex; width: 100%; gap: 12px; padding: 8px 0; border: 0; border-top: 1px solid var(--linie); border-radius: 0; background: none; } .wahl-liste button:hover { background: var(--hauch); }
     .maske { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .maske label:not(.knopf) { display: grid; gap: 4px; font-size: 15px; color: var(--leise); } .maske input { width: 100%; color: var(--schrift); font-size: 16px; } .maske input[type=color] { padding: 4px; } input[type=file] { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; } .breit, .bild { grid-column: 1 / -1; } .bild { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .bild .knopf, .dateiwahl { position: relative; } .knopf:focus-within { outline: 2px solid var(--akzent); outline-offset: 2px; }
@@ -529,6 +594,7 @@ class FilamentSeite extends LitElement {
       .seite { padding: 18px 16px 90px; } .slots { grid-template-columns: 1fr; gap: 10px; } .platz { grid-template-columns: 76px 1fr auto; grid-template-rows: auto auto; gap: 4px 12px; padding: 0 14px 0 0; align-items: center; } .platz .flaeche { grid-column: 1; grid-row: 1 / 3; height: 84px; border: 0; padding: 8px; } .platz .wer, .platz .wieviel { padding: 0; align-self: end; } .platz .balken { grid-column: 2 / 4; margin: 0; align-self: start; margin-top: 6px; } .platz.frei .wer { grid-row: 1 / 3; align-self: center; }
       .feld.riesig { width: 72px; height: 72px; } .kopf { gap: 14px; } h1 { font-size: 26px; } .teil { flex-wrap: wrap; } .teil .tasten { width: 100%; } .teil .tasten button { flex: 1; }
     }
+    @container (max-width: 459px) { nav button { font-size: 15px; padding: 0 3px; gap: 4px; } nav { gap: 0; } nav i { min-width: 18px; padding: 0 5px; font-size: 12px; } .umschalter { flex: 1 1 auto; } .umschalter button { flex: 1; padding: 0 8px; } }
     @container (max-width: 599px) { .posten:has(.grund) { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 12px; } .posten .grund { grid-area: 2 / 2; font-size: 14px; } .posten .grund ~ .knopf { grid-area: 1 / 3 / 3; } .posten:has(.grund) .feld { grid-row: 1 / 3; } .posten .wer.text { padding: 0; min-height: 0; } }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`;
 }

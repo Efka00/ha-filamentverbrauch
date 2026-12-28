@@ -2,7 +2,7 @@
 
 Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.3.0. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.4.0. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -27,7 +27,7 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt 
 - **Echter Slot:** Wählst du beim Druckstart am Drucker einen anderen Slot als im Slicer, zählt der Slot, aus dem wirklich gedruckt wurde. Der Drucker meldet das selbst.
 - **Abbrüche** zählen anteilig nach Fortschritt. Wer schon beim Heizen abbricht, hat nichts verbraucht.
 - **Jeder Druck zählt einmal**, auch wenn dieselbe Datei mehrmals gedruckt wird oder der Drucker einen alten Auftrag kurz noch einmal meldet.
-- **Eigene Seite „Filament“:** Sorten und Rollen mit Fotos, Slots, Nachkaufliste und die letzten Drucke. Der Verbrauch wird gleich von der Rolle im Slot abgezogen.
+- **Eigene Seite „Filament“:** Sorten und Rollen mit Fotos, Slots, Lagerorte, Nachkaufliste, die letzten Drucke und eine Statistik. Der Verbrauch wird gleich von der Rolle im Slot abgezogen.
 - **Nur lesend am Drucker:** Die Integration ändert nichts am Drucker und steuert ihn nicht.
 
 ---
@@ -113,13 +113,16 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 | Reiter | Was dort geht |
 |---|---|
 | **Regal** | Alle Sorten mit Foto, Restmenge und Rollen. Suchen, filtern, sortieren (auch nach Farbe), bearbeiten, Notizen mit Sternen. |
-| **Slots** | Belegung der fünf MMU-Slots. Am PC eine Rolle auf den Slot ziehen, am Handy den Slot antippen. |
+| **Slots** | Belegung der fünf MMU-Slots. Am PC eine Rolle auf den Slot ziehen, am Handy den Slot antippen. Darunter liegen die übrigen Rollen nach Lagerort. |
 | **Nachkaufen** | Leere und fast leere Sorten und alles unter dem Mindestbestand, mit Kauflink. |
 | **Drucke** | Die letzten Drucke mit abgezogener Menge. Zurücknehmen oder einer anderen Rolle zuordnen geht hier. |
+| **Statistik** | Welche Sorte oder welchen Farbton du am meisten nimmst, insgesamt, in 12 Monaten oder in 30 Tagen. |
 
 - **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachkaufen“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
 - **„ca.“** vor einer Menge heißt: Es ist nur der Status bekannt, die Gramm sind daraus geschätzt.
 - **Rückgängig** nimmt die letzte Änderung zurück.
+- **Lagerorte:** „Regal“ ist immer da. Weitere Orte (z. B. Keller oder Trockenbox) legst du über den Knopf „Lagerorte“ an, unten im Reiter „Regal“ oder im Reiter „Slots“. Dort lassen sie sich auch umbenennen und entfernen; Rollen aus einem entfernten Ort liegen danach im Regal. Kommt eine Rolle aus dem Drucker, liegt sie wieder an ihrem Ort.
+- **Statistik:** Gezählt wird, was nach Drucken abgezogen wurde. Zurückgenommene Drucke zählen nicht, gelöschte Rollen und Sorten zählen weiter mit.
 - **Backup einspielen:** Unten im Reiter „Regal“ lässt sich ein ZIP-Backup der Android-App „Filament-Regal“ einspielen, mit Fotos, Notizen und Slots. Es ersetzt den ganzen Bestand der Seite. Das dürfen nur Administratoren.
 - **App verbinden:** siehe nächster Abschnitt.
 - **Daten:** Der Bestand liegt in Home Assistant unter `.storage/filamentverbrauch.bestand`, die Fotos im Ordner `filamentverbrauch/fotos` neben der Konfiguration. Beides ist in den Backups von Home Assistant enthalten. Wird die Integration entfernt, bleiben die Daten liegen.
@@ -157,6 +160,7 @@ App und Seite haben danach denselben Bestand. Die App behält eine Kopie und geh
 - Steht im Filamentprofil des Slicers keine Dichte, enthält die Datei keine Gramm.
 - Der Drucker schickt die Meldungen unverschlüsselt. Sie sollten im eigenen Netz bleiben.
 - Es geht nur ein Drucker.
+- Lagerorte und Statistik gibt es nur auf der Seite „Filament“, nicht in der Android-App. Dort liegen solche Rollen im Regal.
 
 ---
 
@@ -179,6 +183,7 @@ pytest
 
 ## Versionen
 
+- **0.4.0** (28.12.2026): Neuer Reiter „Statistik“ mit einer Rangliste der Sorten und Farbtöne nach verbrauchten Gramm. Eigene Lagerorte neben dem Regal: anlegen, umbenennen, entfernen, danach filtern und Rollen dorthin ziehen.
 - **0.3.0** (28.12.2026): Die Android-App „Filament-Regal“ (ab Build 18) lässt sich verbinden und hat dann denselben Bestand wie die Seite, mit Fotos und den letzten Drucken. Einrichten auf der Seite „Filament“ unter „App verbinden“, mit eigenem Schlüssel je App.
 - **0.2.0** (28.12.2026): Neue Seite „Filament“ in der Seitenleiste. Sorten und Rollen mit Fotos und Notizen, Slots zum Ziehen, Nachkaufliste und letzte Drucke. Der Verbrauch wird nach jedem Druck von der Rolle im Slot abgezogen. Backup der App „Filament-Regal“ einspielen, auch mit Fotos.
 - **0.1.0** (27.12.2026): Erste Fassung. Gramm aus der Druckdatei (`.gcode` und `.bgcode`), echter MMU-Slot über die Netzwerkmeldungen des Druckers, Abbrüche anteilig, Ereignis nach jedem Druck.

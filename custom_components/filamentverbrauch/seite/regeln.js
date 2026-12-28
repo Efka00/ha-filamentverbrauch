@@ -13,8 +13,10 @@ export const rest = (r) => r.rest ?? STATUS.find(([k]) => k === r.status)[2] ?? 
 export const summe = (rollen) => rollen.reduce((a, r) => a + rest(r), 0);
 export const geschaetzt = (rollen) => rollen.some((r) => r.rest == null);
 
-/** Farbgruppen, darin hell → dunkel: Weiß, Gelb, Orange, Rot, Pink, Lila, Blau, Grün, Braun, Grau, Schwarz. */
-export function farbrang(hex) {
+export const FARBTOENE = ['Weiß', 'Gelb', 'Orange', 'Rot', 'Pink', 'Lila', 'Blau', 'Grün', 'Braun', 'Grau', 'Schwarz'];
+
+/** Nummer der Farbgruppe (siehe FARBTOENE) und Helligkeit 0–1. */
+function einordnen(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
   const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
@@ -24,8 +26,11 @@ export function farbrang(hex) {
     l >= 0.9 || (s < 0.25 && l >= 0.85) ? 0 : l <= 0.12 || (s < 0.15 && l < 0.2) ? 10 : s < 0.15 ? 9
     : h >= 10 && h < 45 && (l < 0.45 || s < 0.45) ? 8 : h >= 335 || h < 12 ? (l >= 0.6 ? 4 : 3) : h < 42 ? 2 : h < 64 ? 1
     : h < 170 ? 7 : h < 255 ? 6 : h < 290 ? 5 : l < 0.35 ? 5 : 4;
-  return gruppe - (0.2126 * r + 0.7152 * g + 0.0722 * b) / 2;
+  return [gruppe, 0.2126 * r + 0.7152 * g + 0.0722 * b];
 }
+/** Zum Sortieren: Farbgruppen, darin hell → dunkel. */
+export const farbrang = (hex) => { const [gruppe, hell] = einordnen(hex); return gruppe - hell / 2; };
+export const farbton = (hex) => FARBTOENE[einordnen(hex)[0]];
 
 const vorraetig = (r) => ['voll', 'angebrochen', 'halb'].includes(r.status);
 /** Eine Rolle im Drucker zählt nicht, die ist ja schon in Benutzung. */
@@ -36,4 +41,26 @@ export function lage(sorte, rollen) {
   if (rollen.some(vorraetig)) return volleImRegal(rollen) < sorte.min_voll ? 'wenig' : 'ok';
   if (rollen.some((r) => r.status === 'nachkaufen')) return 'kaufen';
   return rollen.some((r) => r.status === 'fast_leer') ? 'bald' : 'kaufen';
+}
+
+export const ZEITRAEUME = [['alles', 'Gesamt'], ['jahr', '12 Monate', 365], ['monat', '30 Tage', 30]];
+
+/** Verbrauch je Sorte oder je Farbton, größter zuerst. */
+export function rangliste({ sorten, fruehere, verbrauch }, zeitraum, nachTon, heute = new Date()) {
+  const tage = ZEITRAEUME.find(([k]) => k === zeitraum)[2];
+  const von = tage && new Date(heute - tage * 864e5 - heute.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const kennt = new Map([...fruehere, ...sorten].map((s) => [s.id, s]));
+  const gruppen = new Map();
+  for (const v of verbrauch) {
+    const s = kennt.get(v.sorte);
+    if (!s || (von && v.tag <= von)) continue;
+    const k = nachTon ? farbton(s.hex) : s.id;
+    if (!gruppen.has(k)) gruppen.set(k, { k, gramm: 0, drucke: new Set(), je: new Map() });
+    const e = gruppen.get(k);
+    e.gramm += v.gramm;
+    e.drucke.add(v.druck);
+    e.je.set(s, (e.je.get(s) ?? 0) + v.gramm);
+  }
+  return [...gruppen.values()].sort((a, b) => b.gramm - a.gramm)
+    .map(({ je, drucke, ...e }) => ({ ...e, drucke: drucke.size, sorten: [...je].sort((a, b) => b[1] - a[1]).map(([s]) => s) }));
 }

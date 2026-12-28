@@ -34,6 +34,9 @@ ADRESSE = re.compile(r"https?://[^\s/]+\.\S+")
 LAENGE = {"hersteller": 100, "linie": 100, "material": 40, "farbe": 100}
 NOTIZ_LAENGE = 2000
 
+ORTE = 30
+"""Mehr Lagerorte nimmt die Seite nicht an."""
+
 APP_NUMMERN = 10**12
 """Ab hier vergibt die App Nummern für Neues, darunter `Lager`. So treffen sie sich nie."""
 
@@ -50,8 +53,17 @@ def jetzt() -> int:
 
 
 def leer() -> Daten:
-    """Ein Bestand ohne Inhalt. `backup` = Zeitpunkt des eingespielten Backups."""
-    return {"sorten": [], "rollen": [], "notizen": [], "drucke": [], "naechste": 1, "backup": None}
+    """Ein Bestand ohne Inhalt.
+
+    `backup` = Zeitpunkt des eingespielten Backups, `verbrauch` = was nach
+    Drucken abgezogen wurde (Statistik), `fruehere` = gelöschte Sorten, die
+    darin noch vorkommen.
+    """
+    return {"sorten": [], "rollen": [], "notizen": [], "drucke": [], "naechste": 1, "backup": None,
+            "orte": [], "verbrauch": [], "fruehere": []}
+
+
+FUER_DIE_APP = ("sorten", "rollen", "notizen", "drucke", "naechste", "backup")
 
 
 def naechste(nummern: Iterable[int]) -> int:
@@ -233,6 +245,7 @@ class Lager:
         self.marke = 0
         """Zählt jede Änderung. Damit lässt sich genau die letzte zurücknehmen."""
         self._frueher: deque[tuple[int, Daten]] = deque(maxlen=SCHRITTE)
+        self._statistik_nachfuehren([])
 
     # Änderungen
 
@@ -257,8 +270,13 @@ class Lager:
     def ersetzen(self, daten: Daten) -> None:
         """Ganzen Bestand austauschen (Backup)."""
         def los() -> None:
-            # Nummern steigen weiter, sonst träfe „Rückgängig“ die falschen.
-            self.daten = {**leer(), **daten, "naechste": max(daten["naechste"], self.daten["naechste"])}
+            # Nummern steigen weiter, sonst träfe „Rückgängig“ die falschen. Lagerorte und Statistik kennt nur diese Seite.
+            alt = self.daten
+            self.daten = {**alt, **daten, "naechste": max(daten["naechste"], alt["naechste"])}
+            lager = {(r["id"], r["sorte"]): r["lager"] for r in alt["rollen"] if r.get("lager")}
+            for rolle in self.daten["rollen"]:
+                if ort := lager.get((rolle["id"], rolle["sorte"])):
+                    rolle["lager"] = ort
         self._aendern(los)
 
     def rueckgaengig(self, marke: int) -> None:
@@ -301,6 +319,7 @@ class Lager:
         vorher = deepcopy(self.daten)
         try:
             ergebnis = los()
+            self._statistik_nachfuehren(vorher["sorten"])
         except TypeError as err:
             self.daten = vorher
             raise LagerFehler("Unvollständige Angaben") from err
@@ -311,7 +330,37 @@ class Lager:
         self._frueher.append((self.marke, vorher))
         return ergebnis
 
+    # Statistik
+
+    def _statistik_nachfuehren(self, sorten_vorher: list[Daten]) -> None:
+        """Verbrauch je Sorte an die Drucke anpassen.
+
+        Solange ein Druck in der Liste steht, kann sich noch ändern, von
+        welcher Rolle er kam. Danach bleibt sein Verbrauch, wie er ist, ebenso
+        wenn Rolle oder Sorte gelöscht werden.
+        """
+        d = self.daten
+        sorte_von = {r["id"]: r["sorte"] for r in d["rollen"]}
+        gemerkt = {(v["druck"], v["teil"]): v["sorte"] for v in d["verbrauch"]}
+        in_der_liste = {druck["schluessel"] for druck in d["drucke"]}
+        verbrauch = [v for v in d["verbrauch"] if v["druck"] not in in_der_liste]
+        for druck in d["drucke"]:
+            for i, teil in enumerate(druck["teile"]):
+                sorte = sorte_von.get(teil["rolle"]) or gemerkt.get((druck["schluessel"], i))
+                if teil["stand"] == GEBUCHT and sorte is not None:
+                    verbrauch.append({"druck": druck["schluessel"], "teil": i, "tag": druck["ende"][:10], "sorte": sorte, "gramm": teil["gramm"]})
+        d["verbrauch"] = verbrauch
+
+        da = {s["id"] for s in d["sorten"]}
+        fehlt = {v["sorte"] for v in verbrauch} - da
+        bekannt = {s["id"]: s for s in (*sorten_vorher, *d["fruehere"])}
+        d["fruehere"] = [{f: bekannt[n][f] for f in ("id", "hersteller", "linie", "farbe", "hex")} for n in sorted(fehlt) if n in bekannt]
+
     # Nachschlagen
+
+    def fuer_app(self) -> Daten:
+        """Was die App bekommt. Lagerorte und Statistik kennt sie nicht."""
+        return {k: self.daten[k] for k in FUER_DIE_APP}
 
     def fotos(self) -> set[str]:
         """Alle Fotos, die noch gebraucht werden, auch für „Rückgängig“."""
@@ -393,13 +442,21 @@ class Lager:
         except ValueError:
             raise LagerFehler("Die Restmenge passt so nicht") from None
 
-    def _rolle_ort(self, id: int, slot: int | None, alte: str = "regal") -> None:  # noqa: A002
-        """In einen Slot legen, mit None ins Regal.
+    def _rolle_ort(self, id: int, slot: int | None, alte: str = "regal", **mehr: int | None) -> None:  # noqa: A002
+        """In einen Slot legen, mit None zurück an ihren Lagerort.
 
         `alte` sagt, was mit der Rolle passiert, die schon dort steckt:
-        „regal“, „leer“ oder „tausch“ (kommt dahin, wo die neue war).
+        „regal“ (an ihren Lagerort), „leer“ oder „tausch“ (kommt dahin, wo die
+        neue war). `lager` ändert den Lagerort, None ist das Regal.
         """
         rolle = self._finde("rollen", id, "Die Rolle")
+        if "lager" in mehr:
+            if (lager := mehr.pop("lager")) is None:
+                rolle.pop("lager", None)
+            else:
+                rolle["lager"] = self._finde("orte", lager, "Den Lagerort")["id"]
+        if mehr:
+            raise TypeError
         if slot is not None and (not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= SLOTS):
             raise LagerFehler("Den Slot gibt es nicht")
         if alte not in ("regal", "leer", "tausch"):
@@ -411,6 +468,35 @@ class Lager:
             else:
                 dort["slot"] = rolle["slot"] if alte == "tausch" else None
         rolle["slot"] = slot
+
+    # Lagerorte. Ohne Eintrag liegt eine Rolle im Regal, das gibt es immer.
+
+    def _ort_name(self, name: Any, eigener: int | None = None) -> str:
+        try:
+            name = _text(40, pflicht=True)(name)
+        except ValueError:
+            raise LagerFehler("Der Name passt so nicht, höchstens 40 Zeichen") from None
+        vergeben = {o["name"].casefold() for o in self.daten["orte"] if o["id"] != eigener}
+        if name.casefold() in vergeben | {"regal", "drucker"} or re.fullmatch(r"slot \d", name.casefold()):
+            raise LagerFehler(f"„{name}“ gibt es schon")
+        return name
+
+    def _ort_neu(self, name: str) -> int:
+        name = self._ort_name(name)
+        if len(self.daten["orte"]) >= ORTE:
+            raise LagerFehler(f"Mehr als {ORTE} Lagerorte gehen nicht")
+        nummer = self._nummer()
+        self.daten["orte"].append({"id": nummer, "name": name})
+        return nummer
+
+    def _ort_umbenennen(self, id: int, name: str) -> None:  # noqa: A002
+        self._finde("orte", id, "Den Lagerort")["name"] = self._ort_name(name, id)
+
+    def _ort_loeschen(self, id: int) -> None:  # noqa: A002
+        self.daten["orte"].remove(self._finde("orte", id, "Den Lagerort"))
+        for rolle in self.daten["rollen"]:
+            if rolle.get("lager") == id:
+                del rolle["lager"]
 
     # Abgleich mit der App
 
@@ -547,5 +633,5 @@ class Lager:
 _BEFEHLE: dict[str, Callable[..., Any]] = {
     name: getattr(Lager, f"_{name}") for name in (
         "sorte_speichern", "sorte_loeschen", "rolle_neu", "rolle_loeschen", "rolle_status", "rolle_rest", "rolle_ort",
-        "notiz_neu", "notiz_loeschen", "teil_zuordnen", "teil_nicht")
+        "notiz_neu", "notiz_loeschen", "teil_zuordnen", "teil_nicht", "ort_neu", "ort_umbenennen", "ort_loeschen")
 }

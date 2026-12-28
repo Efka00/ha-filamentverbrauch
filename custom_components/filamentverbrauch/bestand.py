@@ -69,7 +69,7 @@ class Bestand:
             self.lager.abgleichen(aenderungen)
             self._geaendert()
         neu = f"{self._start}-{self.lager.marke}"
-        return {"stand": neu, "daten": None if neu == stand else self.lager.daten}
+        return {"stand": neu, "daten": None if neu == stand else self.lager.fuer_app()}
 
     @callback
     def rueckgaengig(self, marke: int) -> None:

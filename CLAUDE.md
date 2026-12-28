@@ -28,6 +28,12 @@ Deutsch.
   `abgleichen` übernimmt Änderungen der App feldweise und nachsichtig: Was nicht
   passt, wird übergangen, sonst hinge die App für immer fest. Nummern ab 10^12
   kommen aus der App.
+  Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): Lagerorte
+  (`orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal) und die
+  Statistik (`verbrauch`, `fruehere`). `verbrauch` wird nach jeder Änderung aus
+  den Drucken nachgeführt und bleibt, auch wenn Druck, Rolle oder Sorte weg
+  sind. Geschätzte Startwerte sind bewusst nicht drin, viele Sorten standen
+  damit gleichauf. In die App nur mit neuer Room-Migration und Formatänderung.
 - `backup.py` – ZIP-Backup der App lesen.
   Diese fünf ohne HA-Import, getestet in `tests/`. Neue Logik gehört hierher,
   mit Test.
@@ -96,6 +102,13 @@ Python 3.14, z. B. über `uv python install 3.14`).
 
 Jeder Schritt erst nach dem Go des Besitzers.
 
+Der Besitzer sammelt gerade weitere Ideen; Punkt 0 und was noch dazukommt,
+wird die nächste Version.
+
+0. Regal-Liste: Sorten mit mehreren Rollen klappen auf, je Rolle „zuletzt
+   benutzt“, Balken, Gramm und Ort; die Rolle im Drucker hervorgehoben.
+   Je Rolle auch „angelegt am“, „zuerst benutzt“, „zuletzt benutzt“ (aus den
+   Drucken, von Hand änderbar) und ein Kommentar.
 1. Aktion „Rolle anlegen“, Slots und Nachkaufliste als Entities.
 2. OrcaSlicer holt die Slots direkt von hier statt aus der Datei der App.
 3. Warnung beim Druckstart, wenn die Rolle im Slot nicht reicht.
