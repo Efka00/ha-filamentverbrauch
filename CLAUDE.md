@@ -35,9 +35,12 @@ Deutsch.
   `zuerst`/`zuletzt` an der Rolle rechnet `_benutzt_nachfuehren` aus
   `verbrauch`. Was der Mensch einträgt, steht in `von_hand` und gilt vor;
   `zuletzt` nur bis zum nächsten Druck.
+  Lagerorte: `orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal. Die App
+  (ab Build 20) zeigt sie und legt Rollen um, anlegen und umbenennen geht nur
+  hier. Einen Ort, den es nicht gibt, übergeht `abgleichen`.
   Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): `von_hand`,
-  Lagerorte (`orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal) und die
-  Statistik (`verbrauch`, `fruehere`). `verbrauch` wird nach jeder Änderung aus
+  der Link `datenbank` an der Sorte und die Statistik (`verbrauch`, `fruehere`).
+  `fuer_orca()` liefert nur die belegten Slots, mit Rest und ob er geschätzt ist. `verbrauch` wird nach jeder Änderung aus
   den Drucken nachgeführt und bleibt, auch wenn Druck, Rolle oder Sorte weg
   sind. Geschätzte Startwerte sind bewusst nicht drin, viele Sorten standen
   damit gleichauf. In die App nur mit neuer Room-Migration und Formatänderung.
@@ -46,9 +49,11 @@ Deutsch.
   mit Test.
 - `drucker.py` – PrusaLink: Anmeldung, Status, Auftrag, Datei.
 - `anlage.py` – Verbindung zu HA: Abfrage, UDP-Port, Speicher.
-- `app.py` – Zugang für die Android-App: Schlüssel je App (nur Prüfsumme
-  gespeichert), `POST /api/filamentverbrauch/app/abgleich`, Fotos holen und
-  schicken. Prüft den Schlüssel selbst, ohne Anmeldung bei HA. Ein falscher
+- `app.py` – Zugang für die Android-App und OrcaSlicer: Schlüssel je Gegenstelle
+  (nur Prüfsumme gespeichert), `POST /api/filamentverbrauch/app/abgleich`, Fotos
+  holen und schicken, `GET /api/filamentverbrauch/orca/slots`. Ein Schlüssel hat
+  eine `art` („app“ oder „orca“) und öffnet nur seine eigenen Adressen. Für Orca
+  gilt die interne Adresse ohne Cloud. Prüft den Schlüssel selbst, ohne Anmeldung bei HA. Ein falscher
   Schlüssel darf keinen fehlgeschlagenen Anmeldeversuch auslösen.
 - `fotos.py` – Fotos verkleinern und ablegen (Pillow), Namen prüfen.
 - `bestand.py` – ein `Lager` je HA mit Speicher (`filamentverbrauch.bestand`),
@@ -111,5 +116,4 @@ Python 3.14, z. B. über `uv python install 3.14`).
 Jeder Schritt erst nach dem Go des Besitzers.
 
 1. Aktion „Rolle anlegen“, Slots und Nachkaufliste als Entities.
-2. OrcaSlicer holt die Slots direkt von hier statt aus der Datei der App.
-3. Warnung beim Druckstart, wenn die Rolle im Slot nicht reicht.
+   (Rollen per Etikettfoto anlegen ist verworfen, 28.12.2026.)

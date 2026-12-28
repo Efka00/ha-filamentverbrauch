@@ -2,7 +2,7 @@
 
 Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.4.1. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.4.2. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -28,6 +28,7 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt 
 - **Abbrüche** zählen anteilig nach Fortschritt. Wer schon beim Heizen abbricht, hat nichts verbraucht.
 - **Jeder Druck zählt einmal**, auch wenn dieselbe Datei mehrmals gedruckt wird oder der Drucker einen alten Auftrag kurz noch einmal meldet.
 - **Eigene Seite „Filament“:** Sorten und Rollen mit Fotos, Slots, Lagerorte, Nachkaufliste, die letzten Drucke und eine Statistik. Der Verbrauch wird gleich von der Rolle im Slot abgezogen.
+- **Slots in OrcaSlicer:** Ein Plugin holt Farbe und Material der fünf Slots von hier und warnt nach dem Slicen, wenn eine Rolle nicht reicht.
 - **Nur lesend am Drucker:** Die Integration ändert nichts am Drucker und steuert ihn nicht.
 
 ---
@@ -123,6 +124,7 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 - **„ca.“** vor einer Menge heißt: Es ist nur der Status bekannt, die Gramm sind daraus geschätzt.
 - **Rückgängig** nimmt die letzte Änderung zurück.
 - **Lagerorte:** „Regal“ ist immer da. Weitere Orte (z. B. Keller oder Trockenbox) legst du über den Knopf „Lagerorte“ an, unten im Reiter „Regal“ oder im Reiter „Slots“. Dort lassen sie sich auch umbenennen und entfernen; Rollen aus einem entfernten Ort liegen danach im Regal. Kommt eine Rolle aus dem Drucker, liegt sie wieder an ihrem Ort.
+- **Datenbank:** Der Knopf auf der Seite einer Sorte öffnet ihren Eintrag in der [Open Filament Database](https://openfilamentdatabase.org). Den Link trägst du beim Bearbeiten der Sorte ein, ohne Link öffnet sich die Liste der Hersteller.
 - **Statistik:** Gezählt wird, was nach Drucken abgezogen wurde. Zurückgenommene Drucke zählen nicht, gelöschte Rollen und Sorten zählen weiter mit.
 - **Backup einspielen:** Unten im Reiter „Regal“ lässt sich ein ZIP-Backup der Android-App „Filament-Regal“ einspielen, mit Fotos, Kommentaren und Slots. Es ersetzt den ganzen Bestand der Seite. Das dürfen nur Administratoren.
 - **App verbinden:** siehe nächster Abschnitt.
@@ -141,6 +143,19 @@ App und Seite haben danach denselben Bestand. Die App behält eine Kopie und geh
 - Haben beide Seiten etwas geändert, zählt jede Angabe für sich. Bei derselben Angabe gilt der Wert der App.
 - Der Verbrauch wird nur hier abgezogen, nicht noch einmal in der App.
 - Kommentar und Daten je Rolle zeigt die App ab Build 19. Erst diese Integration aktualisieren, dann die App. Notizen aus Build 18 landen im Kommentar.
+- Lagerorte zeigt die App ab Build 20. Rollen lassen sich dort umlegen, anlegen und umbenennen gehen nur hier.
+
+### OrcaSlicer verbinden
+
+OrcaSlicer (ab Version 2.5) übernimmt damit Farbe und Material der fünf Slots. Nach dem Slicen vergleicht es den Verbrauch mit dem Rest der Rollen: „Slot 3 (Orange) braucht 412 g, laut Home Assistant sind noch 389 g da.“ Das ist nur ein Hinweis, gedruckt wird trotzdem.
+
+1. Das Plugin `filament_regal.py` in OrcaSlicer laden und als Drucker-Agent wählen. Es liegt beim Release der App „Filament-Regal“, die Schritte stehen in ihrer Anleitung.
+2. Hier unten im Reiter „Regal“ auf **OrcaSlicer verbinden** klicken und den Code kopieren. Das dürfen nur Administratoren.
+3. In OrcaSlicer unter *Plugins → Filament-Regal → Konfiguration* einfügen und speichern. Fragt OrcaSlicer nach dem Netzwerkzugriff, auf „Ja“ klicken und danach noch einmal auf „Speichern“.
+
+- Geht nur im eigenen Netz, OrcaSlicer nimmt die interne Adresse von Home Assistant.
+- Der Schlüssel öffnet nur die Belegung der fünf Slots und kann nichts ändern. **Trennen** im selben Fenster sperrt ihn sofort.
+- „ca.“ in der Warnung heißt: Die Restmenge ist nur aus dem Status geschätzt.
 
 ---
 
@@ -162,7 +177,8 @@ App und Seite haben danach denselben Bestand. Die App behält eine Kopie und geh
 - Steht im Filamentprofil des Slicers keine Dichte, enthält die Datei keine Gramm.
 - Der Drucker schickt die Meldungen unverschlüsselt. Sie sollten im eigenen Netz bleiben.
 - Es geht nur ein Drucker.
-- Lagerorte und Statistik gibt es nur auf der Seite „Filament“, nicht in der Android-App. Dort liegen solche Rollen im Regal.
+- Die Statistik gibt es nur auf der Seite „Filament“, nicht in der Android-App.
+- Die Warnung in OrcaSlicer rechnet mit dem, was der Slicer meldet. Ob am Drucker später ein anderer Slot gewählt wird, weiß sie nicht.
 
 ---
 
@@ -185,6 +201,7 @@ pytest
 
 ## Versionen
 
+- **0.4.2** (28.12.2026): OrcaSlicer holt sich die Belegung der Slots direkt von hier und warnt nach dem Slicen, wenn eine Rolle nicht reicht; einrichten auf der Seite „Filament“ unter „OrcaSlicer verbinden“. Lagerorte sind auch in der Android-App (ab Build 20) zu sehen und zu wählen. Neuer Knopf „Datenbank“ auf der Seite einer Sorte öffnet ihren Eintrag in der Open Filament Database. Beim Herunterfahren von Home Assistant steht keine Fehlermeldung mehr im Protokoll.
 - **0.4.1** (28.12.2026): Im Regal klappen Sorten mit mehreren Rollen auf, die Rolle im Drucker ist hervorgehoben. Je Rolle steht dabei, wann sie angelegt, zuerst und zuletzt benutzt wurde; die Tage kommen aus den Drucken und lassen sich ändern. Ein Kommentar je Sorte ersetzt die Notizen. Vorhandene Notizen stehen mit Datum darin, die Sterne fallen weg.
 - **0.4.0** (28.12.2026): Neuer Reiter „Statistik“ mit einer Rangliste der Sorten und Farbtöne nach verbrauchten Gramm. Eigene Lagerorte neben dem Regal: anlegen, umbenennen, entfernen, danach filtern und Rollen dorthin ziehen.
 - **0.3.0** (28.12.2026): Die Android-App „Filament-Regal“ (ab Build 18) lässt sich verbinden und hat dann denselben Bestand wie die Seite, mit Fotos und den letzten Drucken. Einrichten auf der Seite „Filament“ unter „App verbinden“, mit eigenem Schlüssel je App.
