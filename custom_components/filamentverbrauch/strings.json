@@ -11,7 +11,11 @@
         "description": "Der Port muss mit „Metrics Port“ am Drucker übereinstimmen.",
         "data": {
           "drucker": "Drucker",
-          "port": "Port für die Slot-Meldungen"
+          "port": "Port für die Slot-Meldungen",
+          "handy": "Handy für Warnungen"
+        },
+        "data_description": {
+          "handy": "Bekommt eine Meldung, wenn eine Rolle für den laufenden Druck nicht reicht. Zur Wahl stehen Geräte mit der Home-Assistant-App. Ohne Handy steht die Meldung in Home Assistant unter „Benachrichtigungen“."
         }
       },
       "user": {
@@ -19,11 +23,13 @@
         "description": "Adresse und Passwort des Druckers kommen aus der Integration PrusaLink. Damit der echte MMU-Slot ankommt, stellst du danach am Drucker unter Einstellungen → Netzwerk → „Metrics & Log“ die IP-Adresse von Home Assistant ein. Wie das geht, steht in der Anleitung der Integration.",
         "data": {
           "drucker": "Drucker",
-          "port": "Port für die Slot-Meldungen"
+          "port": "Port für die Slot-Meldungen",
+          "handy": "Handy für Warnungen"
         },
         "data_description": {
           "drucker": "Drucker, der in Home Assistant über PrusaLink eingerichtet ist.",
-          "port": "Muss mit „Metrics Port“ am Drucker übereinstimmen. Vorgabe am Drucker ist 8514."
+          "port": "Muss mit „Metrics Port“ am Drucker übereinstimmen. Vorgabe am Drucker ist 8514.",
+          "handy": "Bekommt eine Meldung, wenn eine Rolle für den laufenden Druck nicht reicht. Zur Wahl stehen Geräte mit der Home-Assistant-App. Ohne Handy steht die Meldung in Home Assistant unter „Benachrichtigungen“."
         }
       }
     }

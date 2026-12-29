@@ -2,7 +2,7 @@
 
 Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.4.3. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.4.4. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -28,6 +28,7 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt 
 - **Abbrüche** zählen anteilig nach Fortschritt. Wer schon beim Heizen abbricht, hat nichts verbraucht.
 - **Jeder Druck zählt einmal**, auch wenn dieselbe Datei mehrmals gedruckt wird oder der Drucker einen alten Auftrag kurz noch einmal meldet.
 - **Eigene Seite „Filament“:** Sorten und Rollen mit Fotos, Slots, Lagerorte, Nachkaufliste, die letzten Drucke und eine Statistik. Der Verbrauch wird gleich von der Rolle im Slot abgezogen.
+- **Meldung beim Druckstart:** Reicht die Rolle im Slot nicht für den Druck, kommt eine Nachricht aufs Handy.
 - **Slots in OrcaSlicer:** Ein Plugin holt Farbe und Material der fünf Slots von hier und warnt nach dem Slicen, wenn eine Rolle nicht reicht.
 - **Nur lesend am Drucker:** Die Integration ändert nichts am Drucker und steuert ihn nicht.
 
@@ -78,6 +79,16 @@ In OrcaSlicer: Druckerprofil → **Maschinen G-Code** → **Maschinen Start G-Co
 
 Dateien ohne diese Zeile gehen auch. Der Slot kommt dann an, solange der Drucker seit einer Datei mit der Zeile nicht aus war.
 
+### Meldung, wenn eine Rolle nicht reicht
+
+Kurz nach dem Druckstart vergleicht die Integration die Gramm aus der Druckdatei mit dem Rest der Rolle im Slot. Reicht sie nicht, kommt eine Nachricht: „Slot 3 (Orange) braucht 412 g, es sind noch 389 g da.“ Der Druck läuft weiter.
+
+Das Handy wählst du beim Einrichten oder später unter *Einstellungen → Geräte & Dienste → Filamentverbrauch → Neu konfigurieren*, Feld **Handy für Warnungen**. Zur Wahl stehen Geräte mit der Home-Assistant-App. Ohne Handy steht die Nachricht in Home Assistant unter „Benachrichtigungen“.
+
+- Verglichen wird der Slot, aus dem wirklich gedruckt wird. Dafür müssen die beiden Schritte oben eingerichtet sein, ohne gemeldeten Slot kommt nichts.
+- „ca.“ heißt: Die Restmenge ist nur aus dem Status geschätzt.
+- Je Slot kommt höchstens eine Meldung pro Druck.
+
 ---
 
 ## Entities
@@ -119,7 +130,7 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 | **Drucke** | Die letzten Drucke mit abgezogener Menge. Zurücknehmen oder einer anderen Rolle zuordnen geht hier. |
 | **Statistik** | Welche Sorte oder welchen Farbton du am meisten nimmst, insgesamt, in 12 Monaten oder in 30 Tagen. |
 
-- **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachkaufen“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
+- **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachschub nötig“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
 - **Daten je Rolle:** angelegt, zuerst und zuletzt benutzt. „Zuerst“ und „zuletzt“ kommen aus den Drucken und lassen sich ändern. „Zuletzt“ von Hand gilt bis zum nächsten Druck mit der Rolle, ein geleertes Feld kommt wieder aus den Drucken.
 - **„ca.“** vor einer Menge heißt: Es ist nur der Status bekannt, die Gramm sind daraus geschätzt.
 - **Rückgängig** nimmt die letzte Änderung zurück.
@@ -178,7 +189,8 @@ OrcaSlicer (ab Version 2.5) übernimmt damit Farbe und Material der fünf Slots.
 - Der Drucker schickt die Meldungen unverschlüsselt. Sie sollten im eigenen Netz bleiben.
 - Es geht nur ein Drucker.
 - Die Statistik zeigt die Android-App ab Build 22, ohne Verbindung mit dem Stand vom letzten Abgleich.
-- Die Warnung in OrcaSlicer rechnet mit dem, was der Slicer meldet. Ob am Drucker später ein anderer Slot gewählt wird, weiß sie nicht.
+- Die Warnung in OrcaSlicer rechnet mit dem, was der Slicer meldet. Ob am Drucker später ein anderer Slot gewählt wird, weiß sie nicht. Das prüft erst die Meldung beim Druckstart.
+- Mehrfarbige Drucke mit getauschten Slots: Solange die ersten gemeldeten Slots noch zur Datei passen, rechnet die Meldung beim Druckstart mit den Slots aus der Datei.
 
 ---
 
@@ -201,6 +213,7 @@ pytest
 
 ## Versionen
 
+- **0.4.4** (29.12.2026): Reicht die Rolle im Slot nicht für den Druck, kommt kurz nach dem Start eine Meldung. Das Handy dafür wählst du unter „Neu konfigurieren“, sonst steht sie in den Benachrichtigungen von Home Assistant. Der Status „Nachkaufen“ heißt jetzt „Nachschub nötig“, der Reiter „Nachkaufen“ bleibt. Behoben: Das Feld für die Restmenge springt beim Tippen nicht mehr auf den alten Wert zurück.
 - **0.4.3** (28.12.2026): Die Android-App (ab Build 22) bekommt die Statistik und zeigt dieselben Zahlen wie die Seite, auch zu gelöschten Rollen und Sorten. Der Reiter „Regal“ heißt jetzt „Bestand“, „Regal“ ist nur noch der Lagerort.
 - **0.4.2** (28.12.2026): OrcaSlicer holt sich die Belegung der Slots direkt von hier und warnt nach dem Slicen, wenn eine Rolle nicht reicht; einrichten auf der Seite „Filament“ unter „OrcaSlicer verbinden“. Lagerorte sind auch in der Android-App (ab Build 20) zu sehen und zu wählen. Neuer Knopf „Datenbank“ auf der Seite einer Sorte öffnet ihren Eintrag in der Open Filament Database. Beim Herunterfahren von Home Assistant steht keine Fehlermeldung mehr im Protokoll.
 - **0.4.1** (28.12.2026): Im Regal klappen Sorten mit mehreren Rollen auf, die Rolle im Drucker ist hervorgehoben. Je Rolle steht dabei, wann sie angelegt, zuerst und zuletzt benutzt wurde; die Tage kommen aus den Drucken und lassen sich ändern. Ein Kommentar je Sorte ersetzt die Notizen. Vorhandene Notizen stehen mit Datum darin, die Sterne fallen weg.

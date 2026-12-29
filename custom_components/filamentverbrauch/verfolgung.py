@@ -3,7 +3,8 @@
 ``Verfolger`` bekommt alle paar Sekunden den Druckerstatus und dazwischen die
 Slot-Meldungen der MMU. Ist ein Druck zu Ende, gibt er den ``Auftrag`` heraus.
 ``abrechnen`` macht daraus mit dem Inhalt der Druckdatei einen ``Druck``:
-Gramm je Slot, bei einem Abbruch anteilig.
+Gramm je Slot, bei einem Abbruch anteilig. Schon während des Drucks sagt
+``Verfolger.neuer_bedarf``, was er aus welchem Slot braucht.
 
 Gezählt wird nach der Auftragsnummer des Druckers. Sie steigt mit jedem
 Druckstart, bleibt über einen Stromausfall gleich und taucht wieder auf, wenn
@@ -52,6 +53,8 @@ class Auftrag:
     """Gedruckte Prozentpunkte je Slot."""
     slot: int | None = None
     seit: float = 0
+    geprueft: list[int] = field(default_factory=list)
+    """Slots, für die schon feststeht, ob die Rolle reicht."""
 
     def wechsel(self, slot: int | None) -> None:
         """Ab jetzt druckt ein anderer Slot (None = entladen)."""
@@ -183,6 +186,17 @@ class Verfolger:
             return  # Die Befehle sind genauer.
         a.wechsel(meldung.slot)
 
+    def neuer_bedarf(self, inhalt: Any) -> dict[int, float]:
+        """Gramm je Slot, die der laufende Druck braucht (``inhalt`` ist ein
+        ``druckdatei.Inhalt``). Jeder Slot kommt je Druck nur einmal, sobald
+        klar ist, dass aus ihm gedruckt wird."""
+        a = self.auftrag
+        if a is None:
+            return {}
+        neu = {s: g for s, g in _bedarf(a, inhalt).items() if s not in a.geprueft}
+        a.geprueft += neu
+        return neu
+
     def _laeuft(self, jetzt: datetime, zustand: str,
                 job: dict[str, Any]) -> Auftrag | None:
         beendet = None
@@ -209,6 +223,26 @@ class Verfolger:
         a.ende = jetzt.isoformat(timespec="seconds")
         self.letzte_nummer, self.auftrag, self._leerlauf = a.nummer, None, 0
         return a
+
+
+def _bedarf(a: Auftrag, inhalt: Any) -> dict[int, float]:
+    """Was die Slots insgesamt hergeben müssen, soweit es schon feststeht."""
+    geladen = a.befehle or (inhalt.start is not None and a.fortschritt > inhalt.start)
+    if not a.folge or not geladen:
+        return {}  # Eine Antwort beim Heizen kann noch vom letzten Druck sein.
+    verbrauch = {w: g for w, g in enumerate(inhalt.gramm) if g > 0}
+    if len(verbrauch) == 1:
+        gramm = sum(verbrauch.values())
+        if len(a.folge) > 1:  # Die erste Rolle ist leer, die nächste druckt den Rest.
+            gramm *= (100 - a.seit) / (100 - min(a.start or 0, _SO_GUT_WIE_FERTIG))
+        return {a.folge[-1]: gramm}
+    wie_datei = {w + 1: g for w, g in verbrauch.items()}
+    if inhalt.reihenfolge:
+        # Bis zum ersten anderen Slot gilt für die übrigen Farben die Datei.
+        if all(w + 1 == s for w, s in zip(inhalt.reihenfolge, a.folge, strict=False)):
+            return wie_datei
+        return {s: verbrauch[w] for w, s in zip(inhalt.reihenfolge, a.folge, strict=False)}
+    return wie_datei if set(a.folge) <= set(wie_datei) else {}
 
 
 def abrechnen(auftrag: Auftrag, inhalt: Any) -> Druck | None:

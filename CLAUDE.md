@@ -21,10 +21,12 @@ Deutsch.
 - `druckdatei.py` – Gramm je Werkzeug aus `.gcode`/`.bgcode`, stückweise.
 - `meldungen.py` – UDP-Meldungen des Druckers (`mmu_comm`) auswerten.
 - `verfolgung.py` – laufenden Druck verfolgen, Ende erkennen, abrechnen.
+  `neuer_bedarf` sagt beim Druckstart, was der Druck aus welchem gemeldeten
+  Slot braucht, jeden Slot einmal je Druck (`geprueft`).
 - `lager.py` – Bestand der Seite: Sorten, Rollen, letzte Drucke, alle
   Befehle und das Abziehen. Regeln wie in der Android-App „Filament-Regal“
   (Vorgaben 1000/800/500/150/0 g, Grenzen 650/250 g, nie besser, „Leer“ und
-  „Nachkaufen“ nie von selbst). Wer hier etwas ändert, ändert es auch dort.
+  „Nachschub nötig“ nie von selbst; im Speicher heißt der Status `nachkaufen`). Wer hier etwas ändert, ändert es auch dort.
   `abgleichen` übernimmt Änderungen der App feldweise und nachsichtig: Was nicht
   passt, wird übergangen, sonst hinge die App für immer fest. Nummern ab 10^12
   kommen aus der App.
@@ -51,6 +53,10 @@ Deutsch.
   mit Test.
 - `drucker.py` – PrusaLink: Anmeldung, Status, Auftrag, Datei.
 - `anlage.py` – Verbindung zu HA: Abfrage, UDP-Port, Speicher.
+- `warnung.py` – Meldung, wenn eine Rolle nicht reicht (`Lager.reicht_nicht`,
+  gleiche Regel wie im Orca-Plugin). Geht an das Handy aus den Einstellungen
+  (`handy`, eine `notify`-Entity der HA-App), sonst in die Benachrichtigungen.
+  Nur melden, nie pausieren.
 - `app.py` – Zugang für die Android-App und OrcaSlicer: Schlüssel je Gegenstelle
   (nur Prüfsumme gespeichert), `POST /api/filamentverbrauch/app/abgleich`, Fotos
   holen und schicken, `GET /api/filamentverbrauch/orca/slots`. Ein Schlüssel hat

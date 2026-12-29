@@ -6,7 +6,7 @@ import { SLOTS, STATUS, STATUSNAME, ZEITRAEUME, benutzt, datum, farbrang, gescha
 
 const zahl = new Intl.NumberFormat('de-DE');
 const g = (n) => `${zahl.format(Math.round(n))} g`;
-/** Restmenge einer oder mehrerer Rollen, mit „ca.“, wenn sie nur aus dem Status kommt. „Nachkaufen“ sagt nichts über die Menge. */
+/** Restmenge einer oder mehrerer Rollen, mit „ca.“, wenn sie nur aus dem Status kommt. „Nachschub nötig“ sagt nichts über die Menge. */
 const menge = (rollen) => rollen.every((r) => r.rest == null && r.status === 'nachkaufen') ? 'Rest unbekannt' : `${geschaetzt(rollen) ? 'ca. ' : ''}${g(summe(rollen))}`;
 const tag = (d) => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 const uhr = (d) => new Date(d).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -43,7 +43,7 @@ class FilamentSeite extends LitElement {
     lager: { attribute: false },
     ansicht: { state: true }, sorte: { state: true }, text: { state: true }, filter: { state: true },
     filterOffen: { state: true }, sortierung: { state: true }, dialog: { state: true }, hinweis: { state: true },
-    ziel: { state: true }, rolle: { state: true }, auf: { state: true }, entwurf: { state: true }, menue: { type: Boolean }, arbeitet: { state: true },
+    ziel: { state: true }, rolle: { state: true }, auf: { state: true }, entwurf: { state: true }, restEntwurf: { state: true }, menue: { type: Boolean }, arbeitet: { state: true },
     zeitraum: { state: true }, nachTon: { state: true },
   };
 
@@ -51,7 +51,7 @@ class FilamentSeite extends LitElement {
     super();
     Object.assign(this, {
       ansicht: 'regal', sorte: null, text: '', filter: { status: '', hersteller: '', ort: '' },
-      filterOffen: false, sortierung: 'farbe', dialog: null, hinweis: null, ziel: null, rolle: null, auf: new Set(), entwurf: null, menue: false, arbeitet: '',
+      filterOffen: false, sortierung: 'farbe', dialog: null, hinweis: null, ziel: null, rolle: null, auf: new Set(), entwurf: null, restEntwurf: null, menue: false, arbeitet: '',
       zeitraum: 'alles', nachTon: false,
     });
   }
@@ -265,6 +265,8 @@ class FilamentSeite extends LitElement {
 
   detail(s) {
     const rollen = reihenfolge(this.rollenVon(s.id));
+    // Beim Tippen bleibt die Reihenfolge, wie sie ist: Umsortiert verlöre das Feld die Eingabe.
+    if (this.restEntwurf) rollen.sort((a, b) => this.restEntwurf.folge.indexOf(a.id) - this.restEntwurf.folge.indexOf(b.id));
     const wert = (n, w) => html`<dt>${n}</dt><dd>${w ?? '–'}</dd>`;
     return html`
       <button class="text nurschmal" @click=${() => (this.sorte = null)}>${zeichen(Z.zurueck)}Alle Sorten</button>
@@ -276,8 +278,7 @@ class FilamentSeite extends LitElement {
       <p class="menge"><b>${menge(rollen)}</b> in ${rollen.length === 1 ? 'einer Rolle' : `${rollen.length} Rollen`}</p>
       <div class="rollen">${repeat(rollen, (r) => r.id, (r) => html`<div class=${classMap({ rolle: true, gemeint: r.id === this.rolle })}>
         ${this.balken(r, s)}
-        <label class="rest"><input id="rest-${r.id}" type="number" min="0" max="5000" inputmode="numeric" aria-label="Restmenge in Gramm" .value=${live(String(r.rest ?? ''))} placeholder=${rest(r)}
-          @change=${(e) => { if (e.target.value === '') return this.requestUpdate(); const n = Math.min(5000, Math.max(0, Math.round(+e.target.value || 0))); this.tun('rolle_rest', { id: r.id, rest: n }, `Restmenge: ${g(n)}`); }}>g</label>
+        ${this.restFeld(r, rollen)}
         <select id="status-${r.id}" aria-label="Status" @change=${(e) => this.tun('rolle_status', { id: r.id, status: e.target.value }, `Status: ${STATUSNAME[e.target.value]}`)}>
           ${STATUS.map(([k, n]) => html`<option value=${k} .selected=${live(r.status === k)}>${n}</option>`)}</select>
         <select id="ort-${r.id}" aria-label="Ort" @change=${(e) => { const [art, n] = [e.target.value[0], +e.target.value.slice(1) || null]; if (art === '+') this.orteOeffnen(); else if (art === 's') this.einlegen(r.id, n); else this.einlegen(r.id, null, n); this.requestUpdate(); }}>
@@ -301,6 +302,22 @@ class FilamentSeite extends LitElement {
             <input id="nichtmehr" type="checkbox" class="schalter" .checked=${live(s.nicht_mehr)} @change=${(e) => this.tun('sorte_speichern', { sorte: { id: s.id, nicht_mehr: e.target.checked } })}></label></section>
       </div>
       ${this.kommentar(s)}`;
+  }
+
+  /** Restmenge einer Rolle. Wie beim Kommentar steht das Getippte in `restEntwurf`, bis es gespeichert ist. */
+  restFeld(r, rollen) {
+    const entwurf = this.restEntwurf?.rolle === r.id ? this.restEntwurf : null;
+    const weg = (e) => { if (this.restEntwurf === e) this.restEntwurf = null; };
+    const speichern = async () => {
+      if (!entwurf) return;
+      entwurf.gesichert = true;
+      const n = Math.min(5000, Math.max(0, Math.round(+entwurf.text || 0)));
+      if (entwurf.text !== '') await this.tun('rolle_rest', { id: r.id, rest: n }, `Restmenge: ${g(n)}`);
+      weg(entwurf);
+    };
+    return html`<label class="rest"><input id="rest-${r.id}" type="number" min="0" max="5000" inputmode="numeric" aria-label="Restmenge in Gramm" .value=${live(entwurf?.text ?? String(r.rest ?? ''))} placeholder=${rest(r)}
+      @input=${(e) => (this.restEntwurf = { rolle: r.id, text: e.target.value, folge: rollen.map((x) => x.id) })} @change=${speichern}
+      @blur=${() => { if (entwurf && !entwurf.gesichert) weg(entwurf); }}>g</label>`;
   }
 
   /** Was gerade getippt wird, steht in `entwurf`. Sonst verschwände es, wenn sich nebenher der Bestand ändert. */
@@ -367,7 +384,7 @@ class FilamentSeite extends LitElement {
     return html`<main class="seite schmal">
       ${leer ? html`<div class="leer"><p class="gross">Alles da</p><p class="leise">Hier landet, was fast leer ist oder unter dem Mindestbestand liegt.</p></div>` : html`
         <div class="oben"><h1>Nachkaufen</h1><button class="klein" @click=${this.kopieren}>${zeichen(Z.kopie)}${this.kopiert ? 'Kopiert' : 'Liste kopieren'}</button></div>`}
-      ${teil('Jetzt', 'Leer oder zum Nachkaufen markiert', e.kaufen, uebrig)}
+      ${teil('Jetzt', 'Leer oder auf „Nachschub nötig“ gesetzt', e.kaufen, uebrig)}
       ${teil('Bald fällig', 'Nur noch fast leere Rollen', e.bald, uebrig)}
       ${teil('Mindestbestand', 'Zu wenig volle Rollen auf Lager', e.wenig, (s, rollen) => `${volleImRegal(rollen)} von ${s.min_voll} voll`)}</main>`;
   }
@@ -605,7 +622,7 @@ class FilamentSeite extends LitElement {
     .detail { overflow-y: auto; padding: 28px 32px 90px; display: flex; flex-direction: column; gap: 24px; } .detail > * { width: 100%; max-width: 900px; } .nurschmal { display: none; }
     .kopf { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; } .kopf .wer { flex: 1 1 180px; gap: 6px; } .kopf p { color: var(--leise); }
     .menge { font-size: 18px; color: var(--leise); } .menge b { font: 600 44px/1 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: -.03em; color: var(--schrift); margin-right: 6px; }
-    .rollen { display: grid; justify-items: start; } .rolle { width: 100%; display: grid; grid-template-columns: minmax(60px, 1fr) 104px 148px 170px 30px 44px; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--linie); } .rolle .balken { height: 10px; border-radius: 5px; }
+    .rollen { display: grid; justify-items: start; } .rolle { width: 100%; display: grid; grid-template-columns: minmax(60px, 1fr) 104px 170px minmax(120px, 160px) 30px 44px; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--linie); } .rolle .balken { height: 10px; border-radius: 5px; }
     .rest { display: flex; align-items: center; gap: 6px; color: var(--leise); } .rest input { width: 84px; text-align: right; color: var(--schrift); font-variant-numeric: tabular-nums; } .rolle select { width: 100%; } .gemeint { background: var(--hauch); box-shadow: 0 0 0 10px var(--hauch); border-color: transparent; border-radius: 2px; } .gemeint + .rolle { border-color: transparent; }
     .daten { grid-column: 1 / -1; justify-self: start; justify-content: start; position: relative; flex-wrap: wrap; gap: 2px 18px; min-height: 44px; padding: 4px 30px 4px 0; border: 0; background: none; color: var(--leise); font-size: 14px; font-variant-numeric: tabular-nums; } .daten b { font-weight: 400; color: var(--schrift); } .daten svg { position: absolute; right: 4px; width: 16px; height: 16px; } .tag { font-size: 13px; color: var(--leise); }
     .spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px 40px; } section > h2 { margin-bottom: 8px; }
@@ -646,7 +663,7 @@ class FilamentSeite extends LitElement {
       header { flex-wrap: wrap; gap: 10px; padding: 10px 14px 0; } .suche { max-width: none; margin: 0; flex-basis: 120px; } .neu { width: 44px; padding: 0; } .neu span { display: none; }
       nav { order: 1; flex: 1 0 calc(100% + 12px); margin: 0 -6px; } nav button { flex: 1 1 auto; padding: 0 6px; border-radius: 0; border-bottom: 3px solid transparent; gap: 6px; } nav button.an { background: none; border-bottom-color: var(--akzent); }
       .regal { display: block; overflow-y: auto; } .liste { border: 0; } .regal.offen .liste, .regal:not(.offen) .detail { display: none; } .detail { padding: 14px 16px 90px; overflow: visible; } .nurschmal { display: inline-flex; width: auto; align-self: start; margin-left: -6px; }
-      .zeilen { overflow: visible; padding-bottom: 80px; } .rolle { grid-template-columns: 1fr 1fr 44px; gap: 10px; } .rolle .balken { grid-column: 1 / 2; } .rolle .rest { grid-column: 2 / 4; justify-content: end; } .rolle select { width: 100%; max-width: none; } .tag { display: none; }
+      .zeilen { overflow: visible; padding-bottom: 80px; } .rolle { grid-template-columns: 170px minmax(0, 1fr) 44px; gap: 10px; } .rolle .balken { grid-column: 1 / 2; } .rolle .rest { grid-column: 2 / 4; justify-content: end; } .rolle select { width: 100%; max-width: none; } .tag { display: none; }
       .seite { padding: 18px 16px 90px; } .slots { grid-template-columns: 1fr; gap: 10px; } .platz { grid-template-columns: 76px 1fr auto; grid-template-rows: auto auto; gap: 4px 12px; padding: 0 14px 0 0; align-items: center; } .platz .flaeche { grid-column: 1; grid-row: 1 / 3; height: 84px; border: 0; padding: 8px; } .platz .wer, .platz .wieviel { padding: 0; align-self: end; } .platz .balken { grid-column: 2 / 4; margin: 0; align-self: start; margin-top: 6px; } .platz.frei .wer { grid-row: 1 / 3; align-self: center; }
       .feld.riesig { width: 72px; height: 72px; } .kopf { gap: 14px; } h1 { font-size: 26px; } .teil { flex-wrap: wrap; } .teil .tasten { width: 100%; } .teil .tasten button { flex: 1; }
     }

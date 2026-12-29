@@ -1,4 +1,4 @@
-"""Einrichten: Drucker aus PrusaLink wählen, Port für die Meldungen."""
+"""Einrichten: Drucker aus PrusaLink wählen, Port für seine Meldungen, Handy für Warnungen."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers import selector
 
-from .const import CONF_DRUCKER, CONF_PORT, DOMAIN, STANDARD_PORT
+from .const import CONF_DRUCKER, CONF_HANDY, CONF_PORT, DOMAIN, STANDARD_PORT
 
 
 class FilamentverbrauchConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -27,7 +27,7 @@ class FilamentverbrauchConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None
                                      ) -> ConfigFlowResult:
-        """Drucker oder Port ändern."""
+        """Drucker, Port oder Handy ändern."""
         eintrag = self._get_reconfigure_entry()
         if user_input is not None:
             return self.async_update_reload_and_abort(eintrag, data=_daten(user_input))
@@ -48,8 +48,15 @@ class FilamentverbrauchConfigFlow(ConfigFlow, domain=DOMAIN):
                 selector.NumberSelector(selector.NumberSelectorConfig(
                     min=1024, max=65535, step=1,
                     mode=selector.NumberSelectorMode.BOX)),
+            # Als Vorschlag, nicht als Vorgabe: So lässt sich das Feld auch wieder leeren.
+            vol.Optional(CONF_HANDY, description={"suggested_value": werte.get(CONF_HANDY)}):
+                selector.EntitySelector(selector.EntitySelectorConfig(
+                    filter={"integration": "mobile_app", "domain": "notify"})),
         }))
 
 
 def _daten(eingabe: dict[str, Any]) -> dict[str, Any]:
-    return {CONF_DRUCKER: eingabe[CONF_DRUCKER], CONF_PORT: int(eingabe[CONF_PORT])}
+    daten = {CONF_DRUCKER: eingabe[CONF_DRUCKER], CONF_PORT: int(eingabe[CONF_PORT])}
+    if handy := eingabe.get(CONF_HANDY):
+        daten[CONF_HANDY] = handy
+    return daten

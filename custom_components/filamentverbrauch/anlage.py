@@ -18,6 +18,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import warnung
 from .const import CONF_DRUCKER, CONF_PORT, DOMAIN
 from .druckdatei import Inhalt
 from .drucker import Drucker, DruckerFehler
@@ -167,6 +168,7 @@ class Anlage:
                 self._speichern()
             if auftrag is not None:
                 await self._auftrag_ergaenzen(auftrag, "transfer" in status)
+                self._rest_pruefen(auftrag)
         except ConfigEntryError:
             _LOGGER.debug("PrusaLink ist nicht mehr eingerichtet")
         except (DruckerFehler, KeyError, TypeError, ValueError) as err:
@@ -195,6 +197,17 @@ class Anlage:
             self._naechster_versuch = monotonic() + WARTEN_AUF_DATEI
             self._lesen = self.entry.async_create_background_task(
                 self.hass, self._datei_lesen(a), f"{DOMAIN} Datei lesen")
+
+    @callback
+    def _rest_pruefen(self, a: Auftrag) -> None:
+        """Melden, wenn eine Rolle nicht reicht, sobald Datei und Slot bekannt sind."""
+        inhalt = self._inhalte.get(a.nummer)
+        if inhalt is None or not (bedarf := self.verfolger.neuer_bedarf(inhalt)):
+            return
+        _LOGGER.debug("Auftrag %s braucht %s", a.nummer, bedarf)
+        self._speichern()
+        self.entry.async_create_background_task(
+            self.hass, warnung.async_pruefen(self.hass, self.entry, bedarf), f"{DOMAIN} Warnung")
 
     async def _datei_lesen(self, a: Auftrag) -> None:
         try:

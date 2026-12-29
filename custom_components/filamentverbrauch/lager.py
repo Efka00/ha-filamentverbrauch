@@ -248,8 +248,8 @@ def _minus(stand: Daten, gramm: int) -> Daten:
     """Stand nach einem Verbrauch.
 
     Der Status passt sich an, wird dabei aber nie besser. „Leer“ und
-    „Nachkaufen“ setzt nur der Mensch; sie stehen in STATUS hinter „Fast leer“
-    und bleiben deshalb.
+    „Nachschub nötig“ setzt nur der Mensch; sie stehen in STATUS hinter „Fast
+    leer“ und bleiben deshalb.
     """
     rest = stand["rest"] if stand["rest"] is not None else VORGABE[stand["status"]]
     if rest is None:
@@ -430,6 +430,15 @@ class Lager:
             slots.append({"slot": rolle["slot"], **{k: sorten[rolle["sorte"]][f] for k, f in felder.items()},
                           "remaining": rest, "estimated": rest in VORGABE.values() and rest != VORGABE[VOLL]})
         return slots
+
+    def reicht_nicht(self, bedarf: dict[int, float]) -> list[str]:
+        """Eine Zeile je Slot, dessen Rolle für `bedarf` (g je Slot) zu wenig hat. Gerechnet wird wie im Orca-Plugin."""
+        zeilen = []
+        for s in self.fuer_orca():
+            gramm, rest = round(bedarf.get(s["slot"], 0)), s["remaining"]
+            if rest is not None and gramm > rest:
+                zeilen.append(f"Slot {s['slot']} ({s['colorName']}) braucht {gramm} g, es sind noch {'ca. ' if s['estimated'] else ''}{rest} g da.")
+        return zeilen
 
     def fotos(self) -> set[str]:
         """Alle Fotos, die noch gebraucht werden, auch für „Rückgängig“."""

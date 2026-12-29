@@ -9,6 +9,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.filamentverbrauch.const import (
     CONF_DRUCKER,
+    CONF_HANDY,
     CONF_PORT,
     DOMAIN,
     STANDARD_PORT,
@@ -61,3 +62,24 @@ async def test_aendern(hass):
         r["flow_id"], {CONF_DRUCKER: neu.entry_id, CONF_PORT: 9000})
     assert (r["type"], r["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
     assert e.data == {CONF_DRUCKER: neu.entry_id, CONF_PORT: 9000}
+
+
+async def test_handy_waehlen_und_wieder_weglassen(hass):
+    quelle = prusalink(hass)
+    e = MockConfigEntry(domain=DOMAIN, data={CONF_DRUCKER: quelle.entry_id, CONF_PORT: 8514})
+    e.add_to_hass(hass)
+    for handy in ({CONF_HANDY: "notify.handy"}, {}):
+        r = await e.start_reconfigure_flow(hass)
+        r = await hass.config_entries.flow.async_configure(
+            r["flow_id"], {CONF_DRUCKER: quelle.entry_id, CONF_PORT: 8514, **handy})
+        assert r["reason"] == "reconfigure_successful"
+        assert e.data == {CONF_DRUCKER: quelle.entry_id, CONF_PORT: 8514, **handy}
+
+
+async def test_gewaehltes_handy_steht_im_formular(hass):
+    quelle = prusalink(hass)
+    e = MockConfigEntry(domain=DOMAIN, data={CONF_DRUCKER: quelle.entry_id, CONF_PORT: 8514, CONF_HANDY: "notify.handy"})
+    e.add_to_hass(hass)
+    r = await e.start_reconfigure_flow(hass)
+    feld = next(f for f in r["data_schema"].schema if f == CONF_HANDY)
+    assert feld.description == {"suggested_value": "notify.handy"}

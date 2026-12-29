@@ -3,7 +3,7 @@
 /** Schlüssel, Name und Restmenge (g), die der Status setzt. */
 export const STATUS = [
   ['voll', 'Voll', 1000], ['angebrochen', 'Angebrochen', 800], ['halb', 'Halb voll', 500],
-  ['fast_leer', 'Fast leer', 150], ['leer', 'Leer', 0], ['nachkaufen', 'Nachkaufen', null],
+  ['fast_leer', 'Fast leer', 150], ['leer', 'Leer', 0], ['nachkaufen', 'Nachschub nötig', null],
 ];
 export const STATUSNAME = Object.fromEntries(STATUS.map(([k, n]) => [k, n]));
 export const SLOTS = [1, 2, 3, 4, 5];
