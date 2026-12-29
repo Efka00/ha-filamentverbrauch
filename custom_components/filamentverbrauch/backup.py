@@ -20,7 +20,7 @@ STATUS = {"VOLL": lager.VOLL, "ANGEBROCHEN": lager.ANGEBROCHEN, "HALB_VOLL": lag
           "LEER": lager.LEER, "NACHKAUFEN": lager.NACHKAUFEN}
 GROESSTE_DATEI = 50 * 1024 * 1024
 FELDER = {"hersteller": "manufacturer", "linie": "productLine", "material": "material", "farbe": "colorName", "hex": "colorHex",
-          "durchmesser": "diameter", "duese": "nozzleTemp", "bett": "bedTemp", "gewicht": "spoolWeight", "link": "buyUrl",
+          "durchmesser": "diameter", "duese": "nozzleTemp", "bett": "bedTemp", "gewicht": "spoolWeight", "leergewicht": "emptyWeight", "link": "buyUrl",
           "foto": "photo", "nicht_mehr": "noRebuy", "kommentar": "comment"}
 OHNE_ANGABE = {"gewicht": None}
 BENUTZT = {"zuerst": "firstUsed", "zuletzt": "lastUsed"}
@@ -90,6 +90,9 @@ def _umrechnen(wurzel: dict[str, Any], fotos: dict[str, bytes]) -> Backup:
         benutzt = lager.brauchbar({f: lager.ROLLE[f] for f in BENUTZT}, {f: o.get(feld) for f, feld in BENUTZT.items()})
         if hand := {f: tag_ for f, tag_ in benutzt.items() if tag_}:
             rollen[o["id"]]["von_hand"] = hand
+        # Backups bis Build 23 kennen es nicht. Fehlt es, bleibt, was hier an der Rolle steht.
+        if tag_ := lager.brauchbar({"getrocknet": lager.ROLLE["getrocknet"]}, {"getrocknet": o.get("driedOn")}).get("getrocknet"):
+            rollen[o["id"]]["getrocknet"] = tag_
 
     notizen: dict[int, dict[str, Any]] = {}
     for o in wurzel.get("notes") or []:
@@ -98,7 +101,8 @@ def _umrechnen(wurzel: dict[str, Any], fotos: dict[str, bytes]) -> Backup:
                                          "sterne": min(5, max(0, int(o.get("rating") or 0))), "text": str(o.get("text") or "")})
 
     erstellt = int(wurzel.get("createdAt") or 0)
-    daten = {**lager.leer(), "sorten": list(sorten.values()), "rollen": list(rollen.values()), "notizen": list(notizen.values()),
+    # Lagerorte, Fristen und Statistik fehlen hier mit Absicht: `Lager.ersetzen` lässt sie dann stehen.
+    daten = {"sorten": list(sorten.values()), "rollen": list(rollen.values()), "notizen": list(notizen.values()), "drucke": [],
              "naechste": lager.naechste([*sorten, *rollen, *notizen]), "backup": erstellt}
     benutzt = {s["foto"] for s in sorten.values()}
     return Backup(daten, {n: b for n, b in fotos.items() if n in benutzt}, erstellt)

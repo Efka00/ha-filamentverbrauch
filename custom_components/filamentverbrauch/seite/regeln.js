@@ -1,4 +1,5 @@
 // Regeln für die Anzeige, dieselben wie in der App. Gerechnet und gespeichert wird in lager.py.
+import { SPULEN } from './leergewichte.js';
 
 /** Schlüssel, Name und Restmenge (g), die der Status setzt. */
 export const STATUS = [
@@ -20,6 +21,30 @@ export const reihenfolge = (rollen) => [...rollen].sort((a, b) => (a.slot ?? 9) 
 export const datum = (tag) => tag?.split('-').reverse().join('.');
 /** Wann eine Rolle zuletzt benutzt wurde. Angebrochen ohne Datum: Das war, bevor die Drucke gezählt wurden. */
 export const benutzt = (r) => r.zuletzt ? `zuletzt ${datum(r.zuletzt)}` : r.zuerst ? `seit ${datum(r.zuerst)}` : r.status === 'voll' ? 'unbenutzt' : STATUSNAME[r.status];
+
+/** Bekannte leere Spulen eines Herstellers, die übliche zuerst: [Gramm, Bezeichnung, …Materialien]. */
+export function spulen(hersteller) {
+  const n = hersteller.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return SPULEN[n] ?? SPULEN[n.length > 3 && Object.keys(SPULEN).find((k) => k.startsWith(n) || n.startsWith(k))] ?? [];
+}
+/** Gewicht der leeren Spule: von der Sorte, sonst die Vorgabe des Herstellers. null = nicht bekannt, auch bei großen Rollen. */
+export function leergewicht(s) {
+  if (s.leergewicht != null || (s.gewicht ?? 1000) > 1200) return s.leergewicht ?? null;
+  const alle = spulen(s.hersteller), material = s.material.toUpperCase();
+  return (alle.find(([, , ...fuer]) => fuer.some((m) => material.startsWith(m))) ?? alle[0])?.[0] ?? null;
+}
+
+/** Schlüssel eines Materials in den Fristen. */
+export const stoff = (material) => material.trim().toUpperCase();
+/** Ist die Frist seit dem letzten Trocknen um? Wer nie „getrocknet“ gesagt hat, wird nicht erinnert, leere Rollen auch nicht. */
+export function trocknenFaellig(r, material, fristen, heute = new Date()) {
+  const monate = fristen[stoff(material)];
+  if (!monate || !r.getrocknet || r.status === 'leer') return false;
+  const [jahr, monat, tag] = r.getrocknet.split('-').map(Number);
+  const wieder = new Date(jahr, monat - 1 + monate, tag);
+  if (wieder.getDate() !== tag) wieder.setDate(0); // 30.11. + 3 Monate ist der letzte Februar
+  return wieder <= heute;
+}
 
 export const FARBTOENE = ['Weiß', 'Gelb', 'Orange', 'Rot', 'Pink', 'Lila', 'Blau', 'Grün', 'Braun', 'Grau', 'Schwarz'];
 

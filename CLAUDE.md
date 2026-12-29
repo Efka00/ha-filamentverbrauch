@@ -40,6 +40,13 @@ Deutsch.
   Lagerorte: `orte`, an der Rolle `lager`; fehlt es, liegt sie im Regal. Die App
   (ab Build 20) zeigt sie und legt Rollen um, anlegen und umbenennen geht nur
   hier. Einen Ort, den es nicht gibt, übergeht `abgleichen`.
+  Wiegen: `rolle_wiegen` zieht die leere Spule ab und merkt sie sich als
+  `leergewicht` der Sorte, der Status bleibt. Ohne Wert gilt die Vorgabe des
+  Herstellers aus `seite/leergewichte.js` (SpoolmanDB); die rechnen nur Seite und
+  App, im Speicher steht dann nichts.
+  Trocknen: `getrocknet` an der Rolle, `trocknen` = Monate je Material (Vorgabe
+  PETG 3, fehlt = aus). Die Zeiten ändert nur die Seite, die App (ab Build 24)
+  liest sie.
   Nur auf der Seite, nicht in der App (`fuer_app()` lässt sie weg): `von_hand`
   und der Link `datenbank` an der Sorte. Die Statistik (`verbrauch`, `fruehere`)
   bekommt die App seit 0.4.3 und zeigt sie nur an; Änderungen daran schickt sie nie.
@@ -69,8 +76,9 @@ Deutsch.
 - `seite.py` – Panel `/filament`, statische Dateien, Foto-Adresse,
   WebSocket-Befehle `filamentverbrauch/…`. Einspielen nur für Administratoren.
 - `seite/` – Oberfläche ohne Build-Schritt: `panel.js` (Verbindung zu HA),
-  `filament-seite.js` (Ansichten), `regeln.js` (Rechnen und Sortieren), `lit.js`
-  (Lit gebündelt), Schriften. Die Adresse enthält die Version, deshalb nach
+  `filament-seite.js` (Ansichten), `regeln.js` (Rechnen und Sortieren),
+  `leergewichte.js` (Gramm der leeren Spulen, gleiche Tabelle wie
+  `EmptyWeights.kt` der App), `lit.js` (Lit gebündelt), Schriften. Die Adresse enthält die Version, deshalb nach
   jeder Änderung die Version erhöhen, sonst zeigen Browser den alten Stand.
 - `tests/abgleich-beispiel.json` – was App und Integration austauschen. Liegt
   gleich im Repo der App, Änderungen am Format immer auf beiden Seiten.

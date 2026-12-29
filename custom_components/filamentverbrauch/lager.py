@@ -37,6 +37,9 @@ LAENGE = {"hersteller": 100, "linie": 100, "material": 40, "farbe": 100, "kommen
 ORTE = 30
 """Mehr Lagerorte nimmt die Seite nicht an."""
 
+MONATE = 24
+"""Längste Frist zum Trocknen."""
+
 APP_NUMMERN = 10**12
 """Ab hier vergibt die App Nummern für Neues, darunter `Lager`. So treffen sie sich nie."""
 
@@ -57,16 +60,17 @@ def leer() -> Daten:
 
     `backup` = Zeitpunkt des eingespielten Backups, `verbrauch` = was nach
     Drucken abgezogen wurde (Statistik), `fruehere` = gelöschte Sorten, die
-    darin noch vorkommen. `notizen` ist seit 0.4.1 immer leer, siehe
+    darin noch vorkommen. `trocknen` = Frist je Material in Monaten, was fehlt,
+    ist aus. `notizen` ist seit 0.4.1 immer leer, siehe
     `Lager._notizen_einarbeiten`.
     """
     return {"sorten": [], "rollen": [], "notizen": [], "drucke": [], "naechste": 1, "backup": None,
-            "orte": [], "verbrauch": [], "fruehere": []}
+            "orte": [], "trocknen": {"PETG": 3}, "verbrauch": [], "fruehere": []}
 
 
-FUER_DIE_APP = ("sorten", "rollen", "orte", "notizen", "drucke", "naechste", "backup", "verbrauch", "fruehere")
-NICHT_IM_BACKUP = ("lager", "von_hand")
-"""Angaben an der Rolle, die im Backup der App fehlen."""
+FUER_DIE_APP = ("sorten", "rollen", "orte", "trocknen", "notizen", "drucke", "naechste", "backup", "verbrauch", "fruehere")
+NICHT_IM_BACKUP = ("lager", "von_hand", "getrocknet")
+"""Angaben an der Rolle, die im Backup der App fehlen können."""
 
 
 def naechste(nummern: Iterable[int]) -> int:
@@ -139,6 +143,7 @@ SORTE: dict[str, tuple[str, Any, Callable[[Any], Any]]] = {
     "duese": ("Düse", None, _zahl(0, 600, leer_erlaubt=True)),
     "bett": ("Bett", None, _zahl(0, 300, leer_erlaubt=True)),
     "gewicht": ("Volle Rolle", 1000, _zahl(1, 50000, leer_erlaubt=True)),
+    "leergewicht": ("Leere Spule", None, _zahl(0, HOECHSTENS, leer_erlaubt=True)),
     "link": ("Kauflink", "", _muster(r"https?://\S{1,2000}")),
     "foto": ("Foto", None, _foto),
     "nicht_mehr": ("Nicht mehr kaufen", False, _schalter),
@@ -146,7 +151,7 @@ SORTE: dict[str, tuple[str, Any, Callable[[Any], Any]]] = {
     "kommentar": ("Kommentar", "", _text(LAENGE["kommentar"])),
     "datenbank": ("Link zur Datenbank", "", _muster(r"https?://\S{1,2000}")),
 }
-"""`datenbank` gibt es nur auf der Seite, die App kennt den Link nicht."""
+"""`datenbank` gibt es nur auf der Seite, die App kennt den Link nicht. Ohne `leergewicht` gilt die Vorgabe des Herstellers."""
 
 
 def _aus(erlaubt: tuple[str, ...]) -> Callable[[Any], str]:
@@ -173,6 +178,7 @@ ROLLE: dict[str, Callable[[Any], Any]] = {
     "tag": _tag,
     "angelegt": _zahl(1, 2**53),
     **dict.fromkeys(BENUTZT, _datum),
+    "getrocknet": _datum,
 }
 
 
@@ -268,6 +274,7 @@ class Lager:
         self.marke = 0
         """Zählt jede Änderung. Damit lässt sich genau die letzte zurücknehmen."""
         self._frueher: deque[tuple[int, Daten]] = deque(maxlen=SCHRITTE)
+        self._ergaenzen()
         self._notizen_einarbeiten()
         self._nachfuehren([])
 
@@ -303,12 +310,16 @@ class Lager:
                 if gleiche := vorher.get((rolle["id"], rolle["sorte"])):
                     geblieben.add(rolle["id"])
                     rolle.update({f: gleiche[f] for f in NICHT_IM_BACKUP if f in gleiche and f not in rolle})
-            links = {_erkennung(s): s["datenbank"] for s in alt["sorten"]}
+            bekannt = {_erkennung(s): s for s in alt["sorten"]}
             for sorte in self.daten["sorten"]:
-                sorte.setdefault("datenbank", links.get(_erkennung(sorte), ""))
+                if gleiche := bekannt.get(_erkennung(sorte)):
+                    sorte.setdefault("datenbank", gleiche["datenbank"])
+                    if sorte.get("leergewicht") is None:
+                        sorte["leergewicht"] = gleiche["leergewicht"]
             for v in self.daten["verbrauch"]:
                 if v["rolle"] not in geblieben:
                     v["rolle"] = None
+            self._ergaenzen()
             self._notizen_einarbeiten()
         self._aendern(los)
 
@@ -489,9 +500,6 @@ class Lager:
 
         Die Liste selbst bleibt leer stehen, die App bis Build 18 erwartet sie.
         """
-        for sorte in self.daten["sorten"]:
-            sorte.setdefault("kommentar", "")
-            sorte.setdefault("datenbank", "")
         for notiz in sorted(self.daten["notizen"], key=lambda n: (n["datum"], n["id"])):
             self._notiz_anhaengen(notiz)
         self.daten["notizen"] = []
@@ -507,6 +515,14 @@ class Lager:
         if f"\n{zeile}\n" not in f"\n{sorte['kommentar']}\n":
             sorte["kommentar"] = f"{sorte['kommentar']}\n{zeile}".strip()[:LAENGE["kommentar"]]
 
+    def _ergaenzen(self) -> None:
+        """Felder, die es in älteren Ständen noch nicht gab."""
+        for sorte in self.daten["sorten"]:
+            for feld in ("kommentar", "datenbank", "leergewicht"):
+                sorte.setdefault(feld, SORTE[feld][1])
+        for rolle in self.daten["rollen"]:
+            rolle.setdefault("getrocknet", None)
+
     # Rollen
 
     def _status_setzen(self, rolle: Daten, status: str) -> None:
@@ -520,7 +536,7 @@ class Lager:
         self._finde("sorten", sorte, "Die Sorte")
         nummer = self._nummer()
         self.daten["rollen"].append({"id": nummer, "sorte": sorte, "status": VOLL, "rest": VORGABE[VOLL],
-                                     "slot": None, "tag": None, "angelegt": jetzt(), "zuerst": None, "zuletzt": None})
+                                     "slot": None, "tag": None, "angelegt": jetzt(), "zuerst": None, "zuletzt": None, "getrocknet": None})
         return nummer
 
     def _rolle_loeschen(self, id: int) -> None:  # noqa: A002
@@ -542,10 +558,23 @@ class Lager:
         except ValueError:
             raise LagerFehler("Die Restmenge passt so nicht") from None
 
-    def _rolle_daten(self, id: int, **daten: Any) -> None:  # noqa: A002
-        """„angelegt“ (ms), „zuerst“ und „zuletzt“ (Tag) von Hand. None = wieder aus den Drucken."""
+    def _rolle_wiegen(self, id: int, gewogen: int, leer: int) -> None:  # noqa: A002
+        """Restmenge aus dem Gewicht samt Spule. Das Gewicht der leeren Spule merkt sich die Sorte."""
         rolle = self._finde("rollen", id, "Die Rolle")
-        if not daten.keys() <= {"angelegt", *BENUTZT}:
+        try:
+            gewogen, leer = _zahl(0, 2 * HOECHSTENS)(gewogen), _zahl(0, HOECHSTENS)(leer)
+        except ValueError:
+            raise LagerFehler("Das Gewicht passt so nicht") from None
+        self._rolle_rest(id, max(0, gewogen - leer))
+        self._finde("sorten", rolle["sorte"], "Die Sorte")["leergewicht"] = leer
+
+    def _rolle_daten(self, id: int, **daten: Any) -> None:  # noqa: A002
+        """„angelegt“ (ms), „zuerst“, „zuletzt“ und „getrocknet“ (Tag) von Hand.
+
+        „zuerst“ und „zuletzt“ kommen mit None wieder aus den Drucken.
+        """
+        rolle = self._finde("rollen", id, "Die Rolle")
+        if not daten.keys() <= {"angelegt", *BENUTZT, "getrocknet"}:
             raise TypeError
         try:
             daten = {feld: ROLLE[feld](wert) for feld, wert in daten.items()}
@@ -587,6 +616,16 @@ class Lager:
             else:
                 dort["slot"] = rolle["slot"] if alte == "tausch" else None
         rolle["slot"] = slot
+
+    def _trocknen_frist(self, material: str, monate: int) -> None:
+        """Nach so vielen Monaten ans Trocknen erinnern, 0 = nie."""
+        try:
+            material, monate = _text(LAENGE["material"], pflicht=True)(material).upper(), _zahl(0, MONATE)(monate)
+        except ValueError:
+            raise LagerFehler("Die Frist passt so nicht") from None
+        self.daten["trocknen"].pop(material, None)
+        if monate:
+            self.daten["trocknen"][material] = monate
 
     # Lagerorte. Ohne Eintrag liegt eine Rolle im Regal, das gibt es immer.
 
@@ -640,7 +679,7 @@ class Lager:
         umgelegt: dict[str, list[Daten]] = {"slot": [], "tag": []}
         for e in neu.get("rollen", ()):
             if self._suche("rollen", e["id"]) is None and self._suche("sorten", e.get("sorte")):
-                self._neu_aus_app("rollen", e, {"sorte": e["sorte"], "status": VOLL, "rest": None, "slot": None, "tag": None})
+                self._neu_aus_app("rollen", e, {"sorte": e["sorte"], "status": VOLL, "rest": None, "slot": None, "tag": None, "getrocknet": None})
         for e in [*neu.get("rollen", ()), *geaendert.get("rollen", ())]:
             if (rolle := self._suche("rollen", e["id"])) is None:
                 continue
@@ -746,6 +785,6 @@ class Lager:
 
 _BEFEHLE: dict[str, Callable[..., Any]] = {
     name: getattr(Lager, f"_{name}") for name in (
-        "sorte_speichern", "sorte_loeschen", "rolle_neu", "rolle_loeschen", "rolle_status", "rolle_rest", "rolle_ort",
-        "rolle_daten", "teil_zuordnen", "teil_nicht", "ort_neu", "ort_umbenennen", "ort_loeschen")
+        "sorte_speichern", "sorte_loeschen", "rolle_neu", "rolle_loeschen", "rolle_status", "rolle_rest", "rolle_wiegen", "rolle_ort",
+        "rolle_daten", "trocknen_frist", "teil_zuordnen", "teil_nicht", "ort_neu", "ort_umbenennen", "ort_loeschen")
 }

@@ -2,13 +2,15 @@
 // Bekommt ein „lager“ (siehe panel.js) und weiß nicht, woher die Daten kommen.
 // Aussehen nach dem Vorbild von Spoolman (https://github.com/Donkie/Spoolman), Code eigenständig.
 import { LitElement, html, svg, css, nothing, repeat, live, classMap } from './lit.js';
-import { SLOTS, STATUS, STATUSNAME, ZEITRAEUME, benutzt, datum, farbrang, geschaetzt, lage, rangliste, reihenfolge, rest, summe, volleImRegal } from './regeln.js';
+import { SLOTS, STATUS, STATUSNAME, ZEITRAEUME, benutzt, datum, farbrang, geschaetzt, lage, leergewicht, rangliste, reihenfolge, rest, spulen, stoff, summe, trocknenFaellig, volleImRegal } from './regeln.js';
 
 const zahl = new Intl.NumberFormat('de-DE');
 const g = (n) => `${zahl.format(Math.round(n))} g`;
 /** Restmenge einer oder mehrerer Rollen, mit „ca.“, wenn sie nur aus dem Status kommt. „Nachschub nötig“ sagt nichts über die Menge. */
 const menge = (rollen) => rollen.every((r) => r.rest == null && r.status === 'nachkaufen') ? 'Rest unbekannt' : `${geschaetzt(rollen) ? 'ca. ' : ''}${g(summe(rollen))}`;
 const tag = (d) => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+/** Heute als „JJJJ-MM-TT“, so wie Tage gespeichert werden. */
+const heute = () => new Date().toLocaleDateString('sv');
 const uhr = (d) => new Date(d).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const name = (s) => `${s.hersteller} ${s.linie}`.trim();
 const knapp = (r) => rest(r) <= 250;
@@ -36,6 +38,8 @@ const Z = {
   pc: 'M4 5h16v11H4zM9 20h6M12 16v4',
   kiste: 'M4 9l2-5h12l2 5v11H4zM4 9h16M10 13h4',
   auf: 'M7 10l5 5l5-5',
+  waage: 'M4 20l1-11h14l1 11zM8 9a4 4 0 0 1 8 0M12 9l1.5-2.5',
+  tropfen: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z',
 };
 
 class FilamentSeite extends LitElement {
@@ -206,6 +210,9 @@ class FilamentSeite extends LitElement {
     const p = Math.min(100, (100 * rest(r)) / (s.gewicht || 1000));
     return html`<span class="balken ${knapp(r) ? 'knapp' : ''}"><u style="width:${p}%"></u></span>`;
   }
+  faellig(r, s = this.sorteVon(r)) { return trocknenFaellig(r, s.material, this.d.trocknen); }
+  /** Tropfen in der Liste, wenn eine der Rollen wieder getrocknet werden sollte. */
+  tropfen(rollen, s) { return rollen.some((r) => this.faellig(r, s)) ? html`<span class="tropfen" role="img" aria-label="Trocknen fällig" title="Trocknen fällig">${zeichen(Z.tropfen)}</span>` : nothing; }
   ort(r) { return r.slot ? html`<span class="ort slot">Slot ${r.slot}</span>` : html`<span class="ort">${this.lagerort(r.lager)}</span>`; }
 
   // ---------------------------------------------------------------- Bestand
@@ -232,6 +239,7 @@ class FilamentSeite extends LitElement {
           ${repeat(liste, (e) => e.s.id, (e) => this.zeile(e))}
           ${liste.length ? nothing : html`<p class="nichts">${this.d.sorten.length ? 'Keine Sorte passt dazu. Ändere die Suche oder setze den Filter zurück.' : 'Noch keine Sorte da. Verbinde unten deine App oder leg eine neue Sorte an.'}</p>`}
           <div class="fuss"><button class="klein" @click=${this.orteOeffnen}>${zeichen(Z.kiste)}Lagerorte</button>
+          <button class="klein" @click=${this.trocknenOeffnen}>${zeichen(Z.tropfen)}Trocknen</button>
           ${this.lager.darfVerwalten ? html`<button class="klein" @click=${() => this.verbinden('app')}>${zeichen(Z.handy)}App verbinden</button>
             <button class="klein" @click=${() => this.verbinden('orca')}>${zeichen(Z.pc)}OrcaSlicer verbinden</button>
             <button class="klein" @click=${() => (this.dialog = { art: 'backup' })}>${zeichen(Z.kopie)}Backup der App einspielen</button>
@@ -246,11 +254,11 @@ class FilamentSeite extends LitElement {
     return html`<button class=${classMap({ zeile: true, an: s.id === this.sorte, auf })} aria-expanded=${viele ? String(auf) : nothing} @click=${() => (viele ? this.klappen(s.id) : this.zeige('regal', s.id))}>
       ${this.feld(s)}
       <span class="wer"><b>${s.farbe}</b><small>${name(s)}</small></span>
-      <span class="wieviel"><b class=${eine && knapp(eine) ? 'rot' : ''}>${rollen.length ? menge(rollen) : 'keine Rolle'}</b>
+      <span class="wieviel"><b class=${eine && knapp(eine) ? 'rot' : ''}>${auf ? nothing : this.tropfen(rollen, s)}${rollen.length ? menge(rollen) : 'keine Rolle'}</b>
         <small>${eine ? this.ort(eine) : viele ? html`${rollen.length} Rollen${zeichen(Z.auf)}` : ''}</small></span>
       ${rollen.length && !auf ? html`<span class="alle">${rollen.map((r) => this.balken(r, s))}</span>` : nothing}</button>
       ${auf ? html`<div class="einzeln" role="group" aria-label="Rollen ${s.farbe}">${repeat(reihenfolge(rollen), (r) => r.id, (r) => html`<button class=${classMap({ drin: !!r.slot, an: r.id === this.rolle })} @click=${() => this.zeige('regal', s.id, r.id)}>
-        <span>${this.ort(r)}<small>${benutzt(r)}</small></span><b class=${knapp(r) ? 'rot' : ''}>${menge([r])}</b>${this.balken(r, s)}</button>`)}</div>` : nothing}`;
+        <span>${this.ort(r)}<small>${benutzt(r)}</small></span><b class=${knapp(r) ? 'rot' : ''}>${this.tropfen([r], s)}${menge([r])}</b>${this.balken(r, s)}</button>`)}</div>` : nothing}`;
   }
 
   uebersicht() {
@@ -287,13 +295,16 @@ class FilamentSeite extends LitElement {
           <option value="+">Lagerorte bearbeiten …</option></select>
         <span class="tag" title=${r.tag ? 'NFC-Tag ist verknüpft' : 'Kein NFC-Tag'}>${r.tag ? 'NFC' : ''}</span>
         <button class="nurzeichen" aria-label="Rolle löschen" title="Rolle löschen" @click=${() => this.tun('rolle_loeschen', { id: r.id }, 'Rolle gelöscht')}>${zeichen(Z.tonne)}</button>
-        <button class="daten" aria-label="Daten der Rolle ändern" @click=${() => (this.dialog = { art: 'daten', id: r.id })}>${[['Angelegt', r.angelegt && tag(r.angelegt)], ['Zuerst benutzt', datum(r.zuerst)], ['Zuletzt benutzt', datum(r.zuletzt)]]
-          .map(([was, w]) => html`<span>${was} <b>${w || '–'}</b></span>`)}${zeichen(Z.stift)}</button></div>`)}
+        <div class="unten"><button class="daten" aria-label="Daten der Rolle ändern" @click=${() => (this.dialog = { art: 'daten', id: r.id })}>${[['Angelegt', r.angelegt && tag(r.angelegt)], ['Zuerst benutzt', datum(r.zuerst)], ['Zuletzt benutzt', datum(r.zuletzt)], ['Getrocknet', datum(r.getrocknet)]]
+          .map(([was, w]) => html`<span>${was} <b>${w || '–'}</b></span>`)}${zeichen(Z.stift)}</button>
+          <div class="griffe"><button class="klein" @click=${() => (this.dialog = { art: 'wiegen', id: r.id })}>${zeichen(Z.waage)}Wiegen</button>
+          <button class=${classMap({ klein: true, an: this.faellig(r, s) })} ?disabled=${r.getrocknet === heute()} @click=${() => this.tun('rolle_daten', { id: r.id, getrocknet: heute() }, 'Heute getrocknet')}>${zeichen(Z.tropfen)}Heute getrocknet</button>
+          ${this.faellig(r, s) ? html`<button class="text faellig" @click=${this.trocknenOeffnen}>Trocknen fällig</button>` : nothing}</div></div></div>`)}
         <button class="text" @click=${() => this.tun('rolle_neu', { sorte: s.id }, 'Volle Rolle hinzugefügt')}>${zeichen(Z.plus)}Volle Rolle hinzufügen</button></div>
       <div class="spalten">
         <section><h2>Druckdaten</h2><dl>
           ${wert('Material', s.material)}${wert('Farbwert', html`<span class="punkt" style="background:${s.hex}"></span>${s.hex.toUpperCase()}`)}
-          ${wert('Durchmesser', `${zahl.format(s.durchmesser)} mm`)}${wert('Düse', s.duese && `${s.duese} °C`)}${wert('Bett', s.bett && `${s.bett} °C`)}${wert('Volle Rolle', s.gewicht && g(s.gewicht))}</dl></section>
+          ${wert('Durchmesser', `${zahl.format(s.durchmesser)} mm`)}${wert('Düse', s.duese && `${s.duese} °C`)}${wert('Bett', s.bett && `${s.bett} °C`)}${wert('Volle Rolle', s.gewicht && g(s.gewicht))}${wert('Leere Spule', leergewicht(s) == null ? null : `${g(leergewicht(s))}${s.leergewicht == null ? ' (Vorgabe)' : ''}`)}</dl></section>
         <section><h2>Nachkaufen</h2>
           <div class="stellen"><span>Mindestbestand<small>${s.min_voll ? `${volleImRegal(rollen)} von ${s.min_voll} voll auf Lager` : 'aus'}</small></span>
             <button class="nurzeichen" aria-label="Weniger" ?disabled=${!s.min_voll} @click=${() => this.tun('sorte_speichern', { sorte: { id: s.id, min_voll: s.min_voll - 1 } })}>−</button><b>${s.min_voll}</b>
@@ -438,7 +449,7 @@ class FilamentSeite extends LitElement {
 
   zu() { this.dialog = null; if (this.hinweis && !this.hinweis.zurueck) this.hinweis = null; }
   dialogRahmen() {
-    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), verbinden: () => this.dlgVerbinden(), orte: () => this.dlgOrte(), daten: () => this.dlgDaten() }[this.dialog.art]();
+    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), verbinden: () => this.dlgVerbinden(), orte: () => this.dlgOrte(), daten: () => this.dlgDaten(), wiegen: () => this.dlgWiegen(), trocknen: () => this.dlgTrocknen() }[this.dialog.art]();
     return html`<dialog @close=${this.zu} @click=${(e) => e.target.localName === 'dialog' && this.zu()} aria-label=${titel}>
       <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${!this.hinweis ? nothing : this.hinweis.zurueck ? html`<p role="status">${this.hinweis.text} <button class="text" @click=${this.rueckgaengig}>Rückgängig</button></p>` : html`<p class="rot" role="alert">${this.hinweis.text}</p>`}${inhalt}</div></dialog>`;
   }
@@ -466,9 +477,9 @@ class FilamentSeite extends LitElement {
       ${this.rollenwahl(this.d.rollen.filter((x) => x.status !== 'leer' && x.id !== t.rolle), (x) => this.tun('teil_zuordnen', { druck, teil, rolle: x.id }, `${g(t.gramm)} von ${this.sorteVon(x).farbe} abgezogen`))}` };
   }
   dlgSorte() {
-    const alt = this.dialog.sorte, w = this.dialog.werte ??= { ...(alt ?? { hersteller: '', linie: '', material: 'PLA', farbe: '', hex: '#e8711c', duese: 210, bett: 60, gewicht: 1000, durchmesser: 1.75, link: '', datenbank: '', foto: null }) };
+    const alt = this.dialog.sorte, w = this.dialog.werte ??= { ...(alt ?? { hersteller: '', linie: '', material: 'PLA', farbe: '', hex: '#e8711c', duese: 210, bett: 60, gewicht: 1000, leergewicht: null, durchmesser: 1.75, link: '', datenbank: '', foto: null }) };
     const feld = (k, titel, art = 'text', mehr = {}) => html`<label class=${mehr.breit ? 'breit' : ''}>${titel}<input id="s-${k}" type=${art} step=${mehr.schritt ?? nothing} ?required=${mehr.pflicht} list=${mehr.liste ?? nothing} placeholder=${mehr.platz ?? nothing} .value=${live(String(w[k] ?? ''))}
-      @input=${(e) => { w[k] = art === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; if (k === 'hex') this.requestUpdate(); }}></label>`;
+      @input=${(e) => { w[k] = art === 'number' ? (e.target.value === '' ? null : +e.target.value) : e.target.value; if (['hex', 'hersteller', 'material', 'gewicht'].includes(k)) this.requestUpdate(); }}></label>`;
     const bild = async (e) => {
       const datei = e.target.files[0];
       if (!datei) return;
@@ -487,7 +498,7 @@ class FilamentSeite extends LitElement {
       <div class="bild">${this.feld(w, 'riesig')}<label class="klein knopf">${this.arbeitet || (w.foto ? 'Anderes Foto' : 'Foto wählen')}<input id="s-foto" type="file" accept="image/jpeg,image/png,image/webp" ?disabled=${!!this.arbeitet} @change=${bild}></label>${w.foto ? html`<button type="button" class="text" @click=${() => { w.foto = null; this.requestUpdate(); }}>Entfernen</button>` : nothing}</div>
       ${feld('hersteller', 'Hersteller', 'text', { pflicht: true, liste: 'hersteller' })}<datalist id="hersteller">${[...new Set(this.d.sorten.map((s) => s.hersteller))].map((h) => html`<option value=${h}></option>`)}</datalist>
       ${feld('linie', 'Produktlinie')}${feld('farbe', 'Farbname', 'text', { pflicht: true })}${feld('hex', 'Farbe', 'color')}${feld('material', 'Material', 'text', { pflicht: true })}${feld('durchmesser', 'Durchmesser (mm)', 'number', { schritt: '0.05' })}
-      ${feld('duese', 'Düse (°C)', 'number')}${feld('bett', 'Bett (°C)', 'number')}${feld('gewicht', 'Volle Rolle (g)', 'number')}${feld('link', 'Kauflink', 'url', { breit: true })}
+      ${feld('duese', 'Düse (°C)', 'number')}${feld('bett', 'Bett (°C)', 'number')}${feld('gewicht', 'Volle Rolle (g)', 'number')}${feld('leergewicht', 'Leere Spule (g)', 'number', { platz: leergewicht({ ...w, leergewicht: null }) ?? 'nicht bekannt' })}${feld('link', 'Kauflink', 'url', { breit: true })}
       ${feld('datenbank', 'Link zur Open Filament Database', 'url', { breit: true, platz: `${DATENBANK}/…` })}
       <div class="tasten breit"><button class="haupt" ?disabled=${!!this.arbeitet}>${alt ? 'Speichern' : 'Anlegen'}</button><button type="button" class="text" @click=${this.zu}>Abbrechen</button>
         ${alt ? html`<button type="button" class="text rot rechts" @click=${() => { this.zu(); this.sorte = null; this.tun('sorte_loeschen', { id: alt.id }, `${alt.farbe} gelöscht`); }}>Sorte löschen</button>` : nothing}</div></form>` };
@@ -495,18 +506,48 @@ class FilamentSeite extends LitElement {
 
   dlgDaten() {
     const { id } = this.dialog, r = this.rolleVon(id);
-    const vorher = this.dialog.vorher ??= { angelegt: r.angelegt ? new Date(r.angelegt).toLocaleDateString('sv') : '', zuerst: r.zuerst ?? '', zuletzt: r.zuletzt ?? '' };
+    const vorher = this.dialog.vorher ??= { angelegt: r.angelegt ? new Date(r.angelegt).toLocaleDateString('sv') : '', zuerst: r.zuerst ?? '', zuletzt: r.zuletzt ?? '', getrocknet: r.getrocknet ?? '' };
     const w = this.dialog.werte ??= { ...vorher };
-    const feld = (k, titel) => html`<label>${titel}<input id="d-${k}" type="date" max=${new Date().toLocaleDateString('sv')} .value=${live(w[k])} @input=${(e) => (w[k] = e.target.value)}></label>`;
+    const feld = (k, titel) => html`<label>${titel}<input id="d-${k}" type="date" max=${heute()} .value=${live(w[k])} @input=${(e) => (w[k] = e.target.value)}></label>`;
     const speichern = async (e) => {
       e.preventDefault();
       const neu = Object.fromEntries(Object.entries(w).filter(([k, t]) => t !== vorher[k] && (t || k !== 'angelegt')).map(([k, t]) => [k, k === 'angelegt' ? new Date(`${t}T12:00`).getTime() : t || null]));
       if (Object.keys(neu).length && await this.versuche(() => this.lager.tun('rolle_daten', { id, ...neu }).then(() => true), 'Daten gespeichert') === undefined) return;
       this.zu();
     };
-    return { titel: 'Daten der Rolle', inhalt: html`<form class="maske" @submit=${speichern}>${feld('angelegt', 'Angelegt')}${feld('zuerst', 'Zuerst benutzt')}${feld('zuletzt', 'Zuletzt benutzt')}
-      <p class="leise breit">„Zuerst“ und „zuletzt benutzt“ kommen aus den Drucken, solange du nichts einträgst. „Zuletzt“ von Hand gilt bis zum nächsten Druck. Ein geleertes Feld kommt wieder aus den Drucken.</p>
+    return { titel: 'Daten der Rolle', inhalt: html`<form class="maske" @submit=${speichern}>${feld('angelegt', 'Angelegt')}${feld('zuerst', 'Zuerst benutzt')}${feld('zuletzt', 'Zuletzt benutzt')}${feld('getrocknet', 'Zuletzt getrocknet')}
+      <p class="leise breit">„Zuerst“ und „zuletzt benutzt“ kommen aus den Drucken, solange du nichts einträgst. „Zuletzt“ von Hand gilt bis zum nächsten Druck. Geleert kommen beide wieder aus den Drucken.</p>
       <div class="tasten breit"><button class="haupt">Speichern</button><button type="button" class="text" @click=${this.zu}>Abbrechen</button></div></form>` };
+  }
+
+  /** Restmenge = Gewicht samt Spule minus leere Spule. Was als leere Spule dasteht, merkt sich die Sorte. */
+  dlgWiegen() {
+    const { id } = this.dialog, s = this.dialog.sorte ??= this.sorteVon(this.rolleVon(id));
+    const w = this.dialog.werte ??= { gewogen: '', leer: String(leergewicht(s) ?? '') };
+    const auswahl = spulen(s.hersteller), fertig = w.gewogen !== '' && w.leer !== '';
+    const [gewogen, leer] = [w.gewogen, w.leer].map((x) => Math.round(+x));
+    const feld = (k, titel, mehr) => html`<label>${titel}<input id="w-${k}" type="number" min="0" max=${mehr} step="any" inputmode="decimal" required ?autofocus=${k === 'gewogen'} .value=${live(w[k])} @input=${(e) => { w[k] = e.target.value; this.requestUpdate(); }}></label>`;
+    const speichern = async (e) => {
+      e.preventDefault();
+      if (await this.versuche(() => this.lager.tun('rolle_wiegen', { id, gewogen, leer }).then(() => true), `Gewogen: noch ${g(Math.max(0, gewogen - leer))}`)) this.zu();
+    };
+    return { titel: `${s.farbe} wiegen`, inhalt: html`<form class="maske" @submit=${speichern}>${feld('gewogen', 'Gewicht samt Spule (g)', 10000)}${feld('leer', 'Leere Spule (g)', 5000)}
+      ${auswahl.length > 1 ? html`<div class="tasten breit" role="group" aria-label="Leere Spulen von ${s.hersteller}">${auswahl.map(([gramm, was]) => html`<button type="button" class=${classMap({ klein: true, an: w.leer === String(gramm) })} @click=${() => { w.leer = String(gramm); this.requestUpdate(); }}>${was}: ${g(gramm)}</button>`)}</div>` : nothing}
+      <p class="leise breit">${s.leergewicht != null ? 'Das Gewicht der leeren Spule steht so an dieser Sorte.' : w.leer !== '' ? `Für ${s.hersteller} ist das der übliche Wert. Passt er nicht zu deiner Spule, ändere ihn, die Sorte merkt ihn sich.` : 'Das Gewicht der leeren Spule ist nicht bekannt. Wieg einmal eine leere, die Sorte merkt es sich.'}</p>
+      <p class="menge breit" role="status">${!fertig ? html`<b>–</b> Restmenge` : html`<b>${g(Math.max(0, gewogen - leer))}</b> Restmenge`}</p>
+      ${fertig && gewogen < leer ? html`<p class="rot breit">Das ist leichter als die leere Spule. Stimmt ihr Gewicht?</p>` : nothing}
+      <div class="tasten breit"><button class="haupt">Speichern</button><button type="button" class="text" @click=${this.zu}>Abbrechen</button></div></form>` };
+  }
+
+  trocknenOeffnen() { this.dialog = { art: 'trocknen' }; }
+  dlgTrocknen() {
+    const fristen = this.d.trocknen, stoffe = [...new Set([...this.d.sorten.map((s) => stoff(s.material)), ...Object.keys(fristen)])].sort();
+    const text = (n) => (n ? (n === 1 ? 'nach 1 Monat' : `nach ${n} Monaten`) : 'aus');
+    return { titel: 'Trocknen', inhalt: html`<p>Tipp nach dem Trocknen an der Rolle auf „Heute getrocknet“. Ist die Zeit um, steht dort und in der Liste ein Hinweis.</p>
+      <div class="ortsliste">${stoffe.map((m) => { const jetzt = fristen[m] ?? 0; return html`<label><span class="wer"><b>${m}</b></span>
+        <select aria-label="Hinweis bei ${m}" @change=${async (e) => { await this.tun('trocknen_frist', { material: m, monate: +e.target.value }, `${m}: Hinweis ${text(+e.target.value)}`); this.requestUpdate(); }}>
+          ${[...new Set([0, 1, 2, 3, 4, 6, 9, 12, 24, jetzt])].sort((a, b) => a - b).map((n) => html`<option value=${n} .selected=${live(n === jetzt)}>${text(n)}</option>`)}</select></label>`; })}</div>
+      <p class="leise">Rollen ohne Datum bekommen keinen Hinweis.</p>` };
   }
 
   orteOeffnen() { this.dialog = { art: 'orte' }; }
@@ -624,7 +665,8 @@ class FilamentSeite extends LitElement {
     .menge { font-size: 18px; color: var(--leise); } .menge b { font: 600 44px/1 'IBM Plex Mono', ui-monospace, monospace; letter-spacing: -.03em; color: var(--schrift); margin-right: 6px; }
     .rollen { display: grid; justify-items: start; } .rolle { width: 100%; display: grid; grid-template-columns: minmax(60px, 1fr) 104px 170px minmax(120px, 160px) 30px 44px; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--linie); } .rolle .balken { height: 10px; border-radius: 5px; }
     .rest { display: flex; align-items: center; gap: 6px; color: var(--leise); } .rest input { width: 84px; text-align: right; color: var(--schrift); font-variant-numeric: tabular-nums; } .rolle select { width: 100%; } .gemeint { background: var(--hauch); box-shadow: 0 0 0 10px var(--hauch); border-color: transparent; border-radius: 2px; } .gemeint + .rolle { border-color: transparent; }
-    .daten { grid-column: 1 / -1; justify-self: start; justify-content: start; position: relative; flex-wrap: wrap; gap: 2px 18px; min-height: 44px; padding: 4px 30px 4px 0; border: 0; background: none; color: var(--leise); font-size: 14px; font-variant-numeric: tabular-nums; } .daten b { font-weight: 400; color: var(--schrift); } .daten svg { position: absolute; right: 4px; width: 16px; height: 16px; } .tag { font-size: 13px; color: var(--leise); }
+    .unten, .griffe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } .unten { grid-column: 1 / -1; } .tropfen { color: var(--akzent); } .tropfen svg { width: 16px; height: 16px; margin-right: 4px; vertical-align: -2px; } .faellig { color: var(--akzent); }
+    .daten { margin-right: auto; justify-content: start; position: relative; flex-wrap: wrap; gap: 2px 18px; min-height: 44px; padding: 4px 30px 4px 0; border: 0; background: none; color: var(--leise); font-size: 14px; font-variant-numeric: tabular-nums; } .daten b { font-weight: 400; color: var(--schrift); } .daten svg { position: absolute; right: 4px; width: 16px; height: 16px; } .tag { font-size: 13px; color: var(--leise); }
     .spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 24px 40px; } section > h2 { margin-bottom: 8px; }
     dl { display: grid; grid-template-columns: 130px 1fr; } dt, dd { padding: 7px 0; } dt { color: var(--leise); } .punkt { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid light-dark(#0002, #fff3); margin-right: 8px; vertical-align: -2px; }
     .stellen { display: flex; align-items: center; gap: 6px; min-height: 60px; } .stellen span { flex: 1; display: grid; } .stellen .nurzeichen { border-color: var(--linie); font-size: 20px; color: var(--schrift); } .stellen b { width: 28px; text-align: center; }
@@ -651,14 +693,14 @@ class FilamentSeite extends LitElement {
     .rang { list-style: none; margin: 0 auto 20px; padding: 0; } .rang li { border-top: 1px solid var(--linie); } .rang li > * { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; width: 100%; padding: 12px 0; border: 0; border-radius: 0; background: none; text-align: left; } .rang button:hover { background: var(--flaeche); }
     .streifen { grid-column: 2 / -1; height: 14px; } .streifen u { display: block; height: 100%; min-width: 4px; border-radius: 0 4px 4px 0; box-shadow: inset 0 0 0 1px light-dark(#0003, #fff4); }
     .lagerkopf { margin: 28px auto 0; } .lagerkopf button { flex: none; } @media (max-width: 460px) { .schalterzeile .umschalter { flex: 1 1 100%; } } .lagerkopf + .ablage { margin-top: 10px; } .ablage .leise { margin-bottom: 4px; }
-    .ortsliste { margin-bottom: 14px; } .ortsliste > div { display: flex; align-items: center; gap: 10px; min-height: 60px; border-top: 1px solid var(--linie); } .ortsliste input { flex: 1; } .ortsliste small { white-space: nowrap; }
+    .ortsliste { margin-bottom: 14px; } .ortsliste > * { display: flex; align-items: center; gap: 10px; min-height: 60px; border-top: 1px solid var(--linie); } .ortsliste input { flex: 1; } .ortsliste small { white-space: nowrap; }
 
     dialog { width: min(560px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; border: 1px solid var(--linie); border-radius: 16px; background: var(--flaeche); color: inherit; } dialog::backdrop { background: #000a; } .inhalt { padding: 18px 20px 20px; } dialog p { margin-bottom: 16px; } dialog .tasten + p { margin-top: 14px; } dialog .posten { border: 0; padding-top: 0; }
     .wahl-liste button { display: flex; width: 100%; gap: 12px; padding: 8px 0; border: 0; border-top: 1px solid var(--linie); border-radius: 0; background: none; } .wahl-liste button:hover { background: var(--hauch); }
     .maske { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .maske label:not(.knopf) { display: grid; gap: 4px; font-size: 15px; color: var(--leise); } .maske input { width: 100%; color: var(--schrift); font-size: 16px; } .maske input[type=color] { padding: 4px; } input[type=file] { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; } .breit, .bild { grid-column: 1 / -1; } .bild { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .bild .knopf, .dateiwahl { position: relative; } .knopf:focus-within { outline: 2px solid var(--akzent); outline-offset: 2px; }
     .hinweis { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 6px 8px 6px 18px; border-radius: 12px; background: #333130; color: #fff; box-shadow: 0 8px 30px #0006; width: max-content; max-width: calc(100% - 24px); z-index: 5; } .hinweis button { background: none; border: 0; color: #ffb27a; font-weight: 600; }
 
-    @container (max-width: 1100px) { .titel span:last-child { display: none; } header { gap: 12px; } }
+    @container (max-width: 1100px) { .titel span:last-child { display: none; } header { gap: 12px; } .rolle { grid-template-columns: minmax(40px, 1fr) 104px minmax(120px, 170px) minmax(90px, 160px) 30px 44px; gap: 8px; } }
     @container (max-width: 899px) {
       header { flex-wrap: wrap; gap: 10px; padding: 10px 14px 0; } .suche { max-width: none; margin: 0; flex-basis: 120px; } .neu { width: 44px; padding: 0; } .neu span { display: none; }
       nav { order: 1; flex: 1 0 calc(100% + 12px); margin: 0 -6px; } nav button { flex: 1 1 auto; padding: 0 6px; border-radius: 0; border-bottom: 3px solid transparent; gap: 6px; } nav button.an { background: none; border-bottom-color: var(--akzent); }

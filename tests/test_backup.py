@@ -8,8 +8,10 @@ import unittest
 import zipfile
 
 from _laden import modul
+from test_statistik import bestand, druck
 
 backup = modul("backup")
+lager = modul("lager")
 
 DATEN = {
     "filamentRegalBackup": 1, "dbVersion": 5, "createdAt": 1798440000000,
@@ -40,6 +42,30 @@ def zippen(daten=DATEN, fotos=(("photos/a-1.png", b"bild"),), name="data.json") 
 
 def mit(**aenderung):
     return {**json.loads(json.dumps(DATEN)), **aenderung}
+
+
+class Einspielen(unittest.TestCase):
+    def test_lagerorte_statistik_und_fristen_bleiben(self):
+        # Das alles steht in keinem Backup, es darf dabei nicht verloren gehen.
+        l = bestand()
+        l.druck_eintragen(druck(1, (1, 60)))
+        l.tun("ort_neu", {"name": "Keller"})
+        l.tun("trocknen_frist", {"material": "PLA", "monate": 6})
+        vorher = {k: l.daten[k] for k in ("orte", "trocknen")}
+        l.ersetzen(backup.lesen(zippen()).daten)
+        self.assertEqual(vorher, {k: l.daten[k] for k in vorher})
+        self.assertEqual([60], [v["gramm"] for v in l.daten["verbrauch"]])
+
+    def test_leergewicht_und_trocknen_kommen_mit(self):
+        d = mit()
+        d["filaments"][0]["emptyWeight"] = 189
+        d["filaments"][1]["emptyWeight"] = "viel"
+        d["spools"][0]["driedOn"] = "2026-12-29"
+        d["spools"][1]["driedOn"] = "gestern"
+        l = lager.Lager()
+        l.ersetzen(backup.lesen(zippen(d)).daten)
+        self.assertEqual([189, None], [s["leergewicht"] for s in l.daten["sorten"]])
+        self.assertEqual(["2026-12-29", None, None], [r["getrocknet"] for r in l.daten["rollen"]])
 
 
 class Lesen(unittest.TestCase):

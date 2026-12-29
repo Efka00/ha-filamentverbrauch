@@ -201,7 +201,7 @@ async def test_seite_haengt_am_eintrag(hass, eintrag):
 async def test_seite_liegt_bereit(hass, eintrag, hass_client):
     client = await hass_client()
     basis = hass.data[frontend.DATA_PANELS][PFAD].config["_panel_custom"]["module_url"].removesuffix("panel.js")
-    for datei in ("panel.js", "filament-seite.js", "regeln.js", "lit.js", "plex-400.woff2"):
+    for datei in ("panel.js", "filament-seite.js", "regeln.js", "leergewichte.js", "lit.js", "plex-400.woff2"):
         assert (await client.get(basis + datei)).status == 200, datei
 
 
@@ -243,3 +243,29 @@ async def test_lagerorte_ueber_die_seite_und_in_der_app(hass, seite):
     assert hass.data[BESTAND].lager.daten["rollen"][0]["lager"] == ort
     antwort = hass.data[BESTAND].abgleichen(None, None)["daten"]
     assert antwort["orte"] == [{"id": ort, "name": "Keller"}] and antwort["rollen"][0]["lager"] == ort
+
+
+async def test_wiegen_und_trocknen_ueber_die_seite_und_in_der_app(hass, seite):
+    await seite.tun("sorte_speichern", sorte=ROT)
+    rolle = hass.data[BESTAND].lager.daten["rollen"][0]["id"]
+    await seite.tun("rolle_wiegen", id=rolle, gewogen=619, leer=189)
+    await seite.tun("rolle_daten", id=rolle, getrocknet="2026-12-20")
+    await seite.tun("trocknen_frist", material="PLA", monate=6)
+    antwort = hass.data[BESTAND].abgleichen(None, None)["daten"]
+    assert (antwort["rollen"][0]["rest"], antwort["rollen"][0]["getrocknet"]) == (430, "2026-12-20")
+    assert antwort["sorten"][0]["leergewicht"] == 189
+    assert antwort["trocknen"] == {"PETG": 3, "PLA": 6}
+
+
+async def test_bestand_aus_0_4_4_bekommt_leergewicht_und_trocknen(hass, hass_storage):
+    alt = deepcopy(BEISPIEL["daten"])
+    del alt["trocknen"]
+    for sorte in alt["sorten"]:
+        del sorte["leergewicht"]
+    for rolle in alt["rollen"]:
+        del rolle["getrocknet"]
+    hass_storage[f"{DOMAIN}.bestand"] = {"version": 1, "minor_version": 1, "key": f"{DOMAIN}.bestand", "data": deepcopy(alt)}
+    assert await async_setup_component(hass, DOMAIN, {})
+    assert hass.data[BESTAND].lager.fuer_app() == {
+        **alt, "trocknen": {"PETG": 3}, "sorten": [{**s, "leergewicht": None} for s in alt["sorten"]],
+        "rollen": [{**r, "getrocknet": None} for r in alt["rollen"]]}

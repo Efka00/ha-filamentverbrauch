@@ -2,7 +2,7 @@
 
 Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.4.4. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.4.5. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -132,6 +132,8 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 
 - **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachschub nötig“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
 - **Daten je Rolle:** angelegt, zuerst und zuletzt benutzt. „Zuerst“ und „zuletzt“ kommen aus den Drucken und lassen sich ändern. „Zuletzt“ von Hand gilt bis zum nächsten Druck mit der Rolle, ein geleertes Feld kommt wieder aus den Drucken.
+- **Wiegen:** Rolle samt Spule auf die Waage, Gramm eintragen, fertig: Das Gewicht der leeren Spule wird abgezogen. Für viele Hersteller ist es schon hinterlegt. Bei mehreren Spulen (z. B. Pappe und Kunststoff) wählst du die passende, und jeden Wert kannst du ändern. Die Sorte merkt ihn sich. Der Status bleibt, wie er ist.
+- **Trocknen:** „Heute getrocknet“ merkt sich den Tag an der Rolle. Ist die Zeit um, steht bei ihr „Trocknen fällig“ und in der Liste ein Tropfen. Die Zeit stellst du je Material über den Knopf „Trocknen“ ein, unten im Reiter „Bestand“. Vorgabe: PETG nach 3 Monaten, alles andere aus. Rollen ohne Datum bekommen keinen Hinweis.
 - **„ca.“** vor einer Menge heißt: Es ist nur der Status bekannt, die Gramm sind daraus geschätzt.
 - **Rückgängig** nimmt die letzte Änderung zurück.
 - **Lagerorte:** „Regal“ ist immer da. Weitere Orte (z. B. Keller oder Trockenbox) legst du über den Knopf „Lagerorte“ an, unten im Reiter „Bestand“ oder im Reiter „Slots“. Dort lassen sie sich auch umbenennen und entfernen; Rollen aus einem entfernten Ort liegen danach im Regal. Kommt eine Rolle aus dem Drucker, liegt sie wieder an ihrem Ort.
@@ -155,6 +157,7 @@ App und Seite haben danach denselben Bestand. Die App behält eine Kopie und geh
 - Der Verbrauch wird nur hier abgezogen, nicht noch einmal in der App.
 - Kommentar und Daten je Rolle zeigt die App ab Build 19. Erst diese Integration aktualisieren, dann die App. Notizen aus Build 18 landen im Kommentar.
 - Lagerorte zeigt die App ab Build 20. Rollen lassen sich dort umlegen, anlegen und umbenennen gehen nur hier.
+- Wiegen und Trocknen gehen in der App ab Build 24. Auch hier erst diese Integration aktualisieren, dann die App. Die Zeiten fürs Trocknen stellst du nur hier ein.
 
 ### OrcaSlicer verbinden
 
@@ -213,6 +216,7 @@ pytest
 
 ## Versionen
 
+- **0.4.5** (29.12.2026): Rollen wiegen: Gewicht samt Spule eintragen, die leere Spule wird abgezogen. Das Leergewicht ist für viele Hersteller hinterlegt und je Sorte änderbar. „Heute getrocknet“ an jeder Rolle, mit Hinweis, wenn sie wieder in den Trockner sollte; die Zeit gilt je Material, vorgegeben sind 3 Monate für PETG. Die Android-App kann beides ab Build 24. Behoben: Ein eingespieltes Backup der App löscht Lagerorte und Statistik nicht mehr. Auf mittelbreiten Fenstern ragen die Rollen nicht mehr über den Rand.
 - **0.4.4** (29.12.2026): Reicht die Rolle im Slot nicht für den Druck, kommt kurz nach dem Start eine Meldung. Das Handy dafür wählst du unter „Neu konfigurieren“, sonst steht sie in den Benachrichtigungen von Home Assistant. Der Status „Nachkaufen“ heißt jetzt „Nachschub nötig“, der Reiter „Nachkaufen“ bleibt. Behoben: Das Feld für die Restmenge springt beim Tippen nicht mehr auf den alten Wert zurück.
 - **0.4.3** (28.12.2026): Die Android-App (ab Build 22) bekommt die Statistik und zeigt dieselben Zahlen wie die Seite, auch zu gelöschten Rollen und Sorten. Der Reiter „Regal“ heißt jetzt „Bestand“, „Regal“ ist nur noch der Lagerort.
 - **0.4.2** (28.12.2026): OrcaSlicer holt sich die Belegung der Slots direkt von hier und warnt nach dem Slicen, wenn eine Rolle nicht reicht; einrichten auf der Seite „Filament“ unter „OrcaSlicer verbinden“. Lagerorte sind auch in der Android-App (ab Build 20) zu sehen und zu wählen. Neuer Knopf „Datenbank“ auf der Seite einer Sorte öffnet ihren Eintrag in der Open Filament Database. Beim Herunterfahren von Home Assistant steht keine Fehlermeldung mehr im Protokoll.
@@ -224,4 +228,4 @@ pytest
 
 ## Lizenz
 
-MIT. Mitgeliefert werden [Lit](https://lit.dev) (BSD-3-Clause) und die Schrift [IBM Plex](https://github.com/IBM/plex) (OFL 1.1), Texte in `custom_components/filamentverbrauch/seite/LIZENZEN.txt`. Die Aufteilung der Seite ist von [Spoolman](https://github.com/Donkie/Spoolman) angeregt, Code daraus ist nicht enthalten.
+MIT. Mitgeliefert werden [Lit](https://lit.dev) (BSD-3-Clause) und die Schrift [IBM Plex](https://github.com/IBM/plex) (OFL 1.1), die Leergewichte der Spulen kommen aus der [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT). Texte in `custom_components/filamentverbrauch/seite/LIZENZEN.txt`. Die Aufteilung der Seite ist von [Spoolman](https://github.com/Donkie/Spoolman) angeregt, Code daraus ist nicht enthalten.
