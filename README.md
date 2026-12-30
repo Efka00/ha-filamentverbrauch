@@ -208,7 +208,7 @@ python3 -m unittest discover -s tests -v
 Zweite Ebene gegen echtes Home Assistant, mit einem nachgebauten Drucker (`tests_ha/nachbau.py`):
 
 ```bash
-pip install pytest-homeassistant-custom-component "habluetooth<10"
+pip install pytest-homeassistant pyprusalink
 pytest
 ```
 

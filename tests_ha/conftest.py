@@ -5,19 +5,12 @@ import socket
 
 from homeassistant.config_entries import ConfigEntryState
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 import pytest_socket
 
 from custom_components.filamentverbrauch.const import CONF_DRUCKER, CONF_PORT, DOMAIN
 
 from .nachbau import BENUTZER, PASSWORT, Nachbau
-
-pytest_plugins = "pytest_homeassistant_custom_component"
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    yield
 
 
 @pytest.fixture(autouse=True)

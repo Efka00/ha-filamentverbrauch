@@ -103,7 +103,7 @@ Deutsch.
 ## Tests
 
     python3 -m unittest discover -s tests -v
-    pip install pytest-homeassistant-custom-component "habluetooth<10" && pytest
+    pip install pytest-homeassistant pyprusalink && pytest
 
 Die zweite Zeile braucht das Python, das die HA-Version verlangt (2026.12:
 Python 3.14, z. B. über `uv python install 3.14`).

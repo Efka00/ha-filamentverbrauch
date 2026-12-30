@@ -10,7 +10,7 @@ from homeassistant.components import frontend
 from homeassistant.setup import async_setup_component
 from PIL import Image
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.filamentverbrauch.bestand import BESTAND, Bestand
 from custom_components.filamentverbrauch.const import DOMAIN
