@@ -2,7 +2,7 @@
 // Bekommt ein „lager“ (siehe panel.js) und weiß nicht, woher die Daten kommen.
 // Aussehen nach dem Vorbild von Spoolman (https://github.com/Donkie/Spoolman), Code eigenständig.
 import { LitElement, html, svg, css, nothing, repeat, live, classMap } from './lit.js';
-import { SLOTS, STATUS, STATUSNAME, ZEITRAEUME, benutzt, datum, farbrang, geschaetzt, lage, leergewicht, rangliste, reihenfolge, rest, spulen, stoff, summe, trocknenFaellig, volleImRegal } from './regeln.js';
+import { SLOTS, STATUS, STATUSNAME, ZEITRAEUME, benutzt, datum, druckeMit, farbrang, geschaetzt, lage, leergewicht, rangliste, reihenfolge, rest, spulen, stoff, summe, trocknenFaellig, volleImRegal } from './regeln.js';
 
 const zahl = new Intl.NumberFormat('de-DE');
 const g = (n) => `${zahl.format(Math.round(n))} g`;
@@ -13,6 +13,11 @@ const tag = (d) => new Date(d).toLocaleDateString('de-DE', { day: '2-digit', mon
 const heute = () => new Date().toLocaleDateString('sv');
 const uhr = (d) => new Date(d).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 const name = (s) => `${s.hersteller} ${s.linie}`.trim();
+/** Ohne Endung. */
+const dateiname = (p) => p.datei.replace(/\.b?gcode$/, '');
+const wann = (p) => `${tag(p.ende)}, ${uhr(p.ende)} Uhr${p.abbruch ? `, bei ${p.abbruch} % abgebrochen` : ''}`;
+const anzahl = (n) => (n === 1 ? '1 Druck' : `${n} Drucke`);
+const undListe = new Intl.ListFormat('de-DE');
 const knapp = (r) => rest(r) <= 250;
 const adresse = (text) => (/^https?:\/\//i.test(text) ? text : null);
 /** Ohne Link zur Sorte geht die Übersicht der Hersteller auf. */
@@ -415,11 +420,12 @@ class FilamentSeite extends LitElement {
     if (!this.d.drucke.length) return html`<main class="seite schmal"><div class="leer"><p class="gross">Noch kein Druck</p><p class="leise">Nach dem nächsten Druck steht hier, wie viel von welcher Rolle abgezogen wurde.</p></div></main>`;
     return html`<main class="seite schmal"><div class="oben"><h1>Letzte Drucke</h1></div>
       ${this.d.drucke.slice(0, 20).map((p) => { const ganz = p.teile.reduce((a, t) => a + t.gramm, 0); return html`<article class="druck ${p.teile.some((t) => t.stand === 'offen') ? 'frage' : ''}">
-        <div class="wann"><b>${p.datei.replace(/\.b?gcode$/, '')}</b><small>${tag(p.ende)}, ${uhr(p.ende)} Uhr${p.abbruch ? `, bei ${p.abbruch} % abgebrochen` : ''}</small><span>${g(ganz)}</span></div>
-        ${p.teile.map((t, i) => { const r = t.rolle && this.rolleVon(t.rolle), s = r && this.sorteVon(r); return html`<div class="teil">
+        <div class="wann"><b>${dateiname(p)}</b><small>${wann(p)}</small><span>${g(ganz)}</span></div>
+        ${p.teile.map((t, i) => { const r = t.rolle && this.rolleVon(t.rolle), s = r && this.sorteVon(r); const farbe = html`
           ${s ? this.feld(s) : html`<span class="feld leerfeld">?</span>`}
           <span class="wer"><b>${s ? s.farbe : t.stand === 'nicht' ? 'Nicht abgezogen' : t.stand === 'offen' ? 'Welche Rolle war es?' : 'Rolle gelöscht'}</b>
-            <small>${g(t.gramm)}${` aus Slot ${t.slot}`}${t.gemeldet ? '' : ' laut Datei'}${r ? `, noch ${menge([r])}` : ''}</small></span>
+            <small>${g(t.gramm)}${` aus Slot ${t.slot}`}${t.gemeldet ? '' : ' laut Datei'}${r ? `, noch ${menge([r])}` : ''}</small></span>`;
+          return html`<div class="teil">${s ? html`<button class="farbe" title="Drucke mit dieser Farbe" @click=${() => (this.dialog = { art: 'drucke', sorte: s, zeitraum: 'alles' })}>${farbe}</button>` : farbe}
           <span class="tasten">${t.stand === 'gebucht' ? html`<button class="klein" @click=${wahl(p, i)}>Andere Rolle</button><button class="klein" @click=${() => this.tun('teil_nicht', { druck: p.id, teil: i }, `${g(t.gramm)} zurückgegeben`)}>Nicht abziehen</button>`
             : html`<button class=${t.stand === 'offen' ? 'haupt klein' : 'klein'} @click=${wahl(p, i)}>Rolle wählen</button>${t.stand === 'offen' ? html`<button class="klein" @click=${() => this.tun('teil_nicht', { druck: p.id, teil: i }, 'Wird nicht abgezogen')}>Nicht abziehen</button>` : nothing}`}</span></div>`; })}</article>`; })}</main>`;
   }
@@ -432,15 +438,14 @@ class FilamentSeite extends LitElement {
     const liste = rangliste(this.d, this.zeitraum, this.nachTon), erste = liste[0];
     const titel = (e) => (this.nachTon ? e.k : e.sorten[0].farbe);
     const wer = (e) => (this.nachTon ? e.sorten.map((s) => `${s.farbe} (${name(s)})`).join(', ') : name(e.sorten[0]));
-    const drucke = (n) => (n === 1 ? '1 Druck' : `${n} Drucke`);
     const wahl = (was, werte) => html`<div class="umschalter" role="group">${werte.map(([k, n]) => html`<button class=${classMap({ an: this[was] === k })} aria-pressed=${this[was] === k ? 'true' : 'false'} @click=${() => (this[was] = k)}>${n}</button>`)}</div>`;
     const zeile = (e) => html`${this.feld(e.sorten[0])}<span class="wer"><b>${titel(e)}</b><small>${wer(e)}</small></span>
-      <span class="wieviel"><b>${g(e.gramm)}</b><small>${drucke(e.drucke)}</small></span>
+      <span class="wieviel"><b>${g(e.gramm)}</b><small>${anzahl(e.drucke)}</small></span>
       <span class="streifen" aria-hidden="true"><u style="background:${e.sorten[0].hex};width:${(100 * e.gramm) / erste.gramm}%"></u></span>`;
     return html`<main class="seite schmal"><div class="oben"><h1>Statistik</h1></div>
       <div class="tasten schalterzeile">${wahl('zeitraum', ZEITRAEUME)}${wahl('nachTon', [[false, 'Sorten'], [true, 'Farbtöne']])}</div>
       ${erste ? html`<div class="sieger">${this.feld(erste.sorten[0], 'riesig')}<div class="wer"><small>Am meisten genommen</small><h2>${titel(erste)}</h2><p class="menge"><b>${g(erste.gramm)}</b></p></div></div>
-        <ol class="rang">${liste.map((e) => html`<li>${!this.nachTon && this.d.sorten.includes(e.sorten[0]) ? html`<button @click=${() => this.zeige('regal', e.k)}>${zeile(e)}</button>` : html`<div>${zeile(e)}</div>`}</li>`)}</ol>`
+        <ol class="rang">${liste.map((e) => html`<li><button title="Drucke mit dieser Farbe" @click=${() => (this.dialog = { art: 'drucke', sorte: e.sorten[0], ton: this.nachTon ? e.k : null, zeitraum: this.zeitraum })}>${zeile(e)}</button></li>`)}</ol>`
         : html`<p class="nichts">In diesem Zeitraum wurde noch nichts abgezogen.</p>`}
       <p class="leise">Gezählt wird, was nach Drucken abgezogen wurde, seit dem ${tag(`${verbrauch.map((v) => v.tag).sort()[0]}T12:00`)}. Gelöschte Rollen und Sorten zählen weiter mit.</p></main>`;
   }
@@ -449,7 +454,7 @@ class FilamentSeite extends LitElement {
 
   zu() { this.dialog = null; if (this.hinweis && !this.hinweis.zurueck) this.hinweis = null; }
   dialogRahmen() {
-    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), verbinden: () => this.dlgVerbinden(), orte: () => this.dlgOrte(), daten: () => this.dlgDaten(), wiegen: () => this.dlgWiegen(), trocknen: () => this.dlgTrocknen() }[this.dialog.art]();
+    const { titel, inhalt } = { belegt: () => this.dlgBelegt(), slot: () => this.dlgSlot(), rolle: () => this.dlgRolle(), drucke: () => this.dlgDrucke(), sorte: () => this.dlgSorte(), backup: () => this.dlgBackup(), verbinden: () => this.dlgVerbinden(), orte: () => this.dlgOrte(), daten: () => this.dlgDaten(), wiegen: () => this.dlgWiegen(), trocknen: () => this.dlgTrocknen() }[this.dialog.art]();
     return html`<dialog @close=${this.zu} @click=${(e) => e.target.localName === 'dialog' && this.zu()} aria-label=${titel}>
       <div class="inhalt"><div class="oben"><h2>${titel}</h2><button class="nurzeichen" aria-label="Schließen" @click=${this.zu}>${zeichen(Z.weg)}</button></div>${!this.hinweis ? nothing : this.hinweis.zurueck ? html`<p role="status">${this.hinweis.text} <button class="text" @click=${this.rueckgaengig}>Rückgängig</button></p>` : html`<p class="rot" role="alert">${this.hinweis.text}</p>`}${inhalt}</div></dialog>`;
   }
@@ -475,6 +480,16 @@ class FilamentSeite extends LitElement {
     const { druck, teil } = this.dialog, t = this.d.drucke.find((p) => p.id === druck).teile[teil];
     return { titel: 'Welche Rolle war es?', inhalt: html`<p class="leise">${g(t.gramm)} werden abgezogen.</p>
       ${this.rollenwahl(this.d.rollen.filter((x) => x.status !== 'leer' && x.id !== t.rolle), (x) => this.tun('teil_zuordnen', { druck, teil, rolle: x.id }, `${g(t.gramm)} von ${this.sorteVon(x).farbe} abgezogen`))}` };
+  }
+  /** Alle Drucke mit einer Sorte oder, mit `ton`, mit den Sorten eines Farbtons. */
+  dlgDrucke() {
+    const { sorte, ton, zeitraum } = this.dialog;
+    const e = rangliste(this.d, zeitraum, !!ton).find((x) => x.k === (ton ?? sorte.id)) ?? { gramm: 0, drucke: 0, sorten: [sorte] };
+    const wer = ton ? e.sorten.map((s) => `${s.farbe} (${name(s)})`).join(', ') : name(e.sorten[0]);
+    return { titel: ton ?? e.sorten[0].farbe, inhalt: html`<div class="posten">${this.feld(e.sorten[0])}<span class="wer"><span>${wer}</span><small>${ZEITRAEUME.find(([k]) => k === zeitraum)[1]}</small></span><span class="wieviel"><b>${g(e.gramm)}</b><small>${anzahl(e.drucke)}</small></span></div>
+      <ul class="druckliste" tabindex="0" aria-label="Drucke">${druckeMit(this.d, new Set(e.sorten.map((s) => s.id)), zeitraum).map((p) => html`<li><span class="wer"><b>${p.druck ? dateiname(p.druck) : 'Älterer Druck'}</b>
+        <small>${p.druck ? wann(p.druck) : datum(p.tag)}${p.andere.length ? `, mit ${undListe.format(p.andere.map((s) => s.farbe))}, zusammen ${g(p.ganz)}` : ''}</small></span><span class="wieviel"><b>${g(p.gramm)}</b></span></li>`)}</ul>
+      ${!ton && this.d.sorten.some((s) => s.id === sorte.id) ? html`<div class="tasten"><button @click=${() => { this.zu(); this.zeige('regal', sorte.id); }}>Zur Sorte</button></div>` : nothing}` };
   }
   dlgSorte() {
     const alt = this.dialog.sorte, w = this.dialog.werte ??= { ...(alt ?? { hersteller: '', linie: '', material: 'PLA', farbe: '', hex: '#e8711c', duese: 210, bett: 60, gewicht: 1000, leergewicht: null, durchmesser: 1.75, link: '', datenbank: '', foto: null }) };
@@ -687,6 +702,7 @@ class FilamentSeite extends LitElement {
     .oben { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; } .seite section { margin-bottom: 30px; }
     .posten, .teil { display: flex; align-items: center; gap: 12px; padding: 12px 0; } .posten { border-bottom: 1px solid var(--linie); } .posten .wer.text { display: grid; justify-content: start; justify-items: start; align-content: center; gap: 0; color: inherit; } .grund { color: var(--leise); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .druck { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 14px 18px 6px; margin-bottom: 14px; } .druck.frage { border-color: var(--akzent); } .wann { display: grid; grid-template-columns: 1fr auto; } .wann b { overflow-wrap: anywhere; } .wann span { grid-area: 1 / 2; font-variant-numeric: tabular-nums; } .teil { border-top: 1px solid var(--linie); } .wann + .teil { margin-top: 10px; }
+    .farbe { flex: 1; justify-content: start; gap: 12px; padding: 0; border: 0; background: none; white-space: normal; } .druckliste { list-style: none; margin: 0 0 16px; padding: 0; max-height: min(460px, 50dvh); overflow-y: auto; } .druckliste li { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--linie); }
 
     .umschalter { display: flex; border: 1px solid var(--linie); border-radius: 8px; background: var(--flaeche); overflow: hidden; } .umschalter button { border: 0; border-radius: 0; background: none; color: var(--leise); min-height: 42px; font-size: 15px; } .umschalter button.an { background: var(--hauch); color: var(--akzent); font-weight: 600; } .umschalter button:focus-visible { outline-offset: -2px; } .schalterzeile { margin-bottom: 24px; }
     .sieger { display: flex; align-items: center; gap: 20px; margin-bottom: 22px; } .sieger h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; } .sieger .menge b { font-size: 32px; }

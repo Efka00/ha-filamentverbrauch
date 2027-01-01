@@ -54,7 +54,8 @@ Deutsch.
   den Drucken nachgeführt und bleibt, auch wenn Druck, Rolle oder Sorte weg
   sind. Geschätzte Startwerte sind bewusst nicht drin, viele Sorten standen
   damit gleichauf. Die Rangliste rechnen `rangliste` in `regeln.js` und
-  `ranking` in der App gleich.
+  `ranking` in der App gleich, die Drucke mit einer Farbe `druckeMit` und
+  `printsWith` (Name und Uhrzeit nur, solange der Druck in `drucke` steht).
 - `backup.py` – ZIP-Backup der App lesen.
   Diese fünf ohne HA-Import, getestet in `tests/`. Neue Logik gehört hierher,
   mit Test.

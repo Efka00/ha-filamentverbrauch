@@ -78,15 +78,20 @@ export function lage(sorte, rollen) {
 
 export const ZEITRAEUME = [['alles', 'Gesamt'], ['jahr', '12 Monate', 365], ['monat', '30 Tage', 30]];
 
-/** Verbrauch je Sorte oder je Farbton, größter zuerst. */
-export function rangliste({ sorten, fruehere, verbrauch }, zeitraum, nachTon, heute = new Date()) {
+/** Was im Zeitraum abgezogen wurde, als [Eintrag, Sorte]. Was niemand mehr kennt, fehlt. */
+function imZeitraum({ sorten, fruehere, verbrauch }, zeitraum, heute) {
   const tage = ZEITRAEUME.find(([k]) => k === zeitraum)[2];
   const von = tage && new Date(heute - tage * 864e5 - heute.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   const kennt = new Map([...fruehere, ...sorten].map((s) => [s.id, s]));
+  return verbrauch.filter((v) => kennt.has(v.sorte) && !(von && v.tag <= von)).map((v) => [v, kennt.get(v.sorte)]);
+}
+/** Sorten aus einer Map mit Gramm, die stärkste zuerst. */
+const staerkste = (je) => [...je].sort((a, b) => b[1] - a[1]).map(([s]) => s);
+
+/** Verbrauch je Sorte oder je Farbton, größter zuerst. */
+export function rangliste(daten, zeitraum, nachTon, heute = new Date()) {
   const gruppen = new Map();
-  for (const v of verbrauch) {
-    const s = kennt.get(v.sorte);
-    if (!s || (von && v.tag <= von)) continue;
+  for (const [v, s] of imZeitraum(daten, zeitraum, heute)) {
     const k = nachTon ? farbton(s.hex) : s.id;
     if (!gruppen.has(k)) gruppen.set(k, { k, gramm: 0, drucke: new Set(), je: new Map() });
     const e = gruppen.get(k);
@@ -95,5 +100,21 @@ export function rangliste({ sorten, fruehere, verbrauch }, zeitraum, nachTon, he
     e.je.set(s, (e.je.get(s) ?? 0) + v.gramm);
   }
   return [...gruppen.values()].sort((a, b) => b.gramm - a.gramm)
-    .map(({ je, drucke, ...e }) => ({ ...e, drucke: drucke.size, sorten: [...je].sort((a, b) => b[1] - a[1]).map(([s]) => s) }));
+    .map(({ je, drucke, ...e }) => ({ ...e, drucke: drucke.size, sorten: staerkste(je) }));
+}
+
+/**
+ * Drucke, in denen eine der Sorten (Set mit Nummern) steckt, neueste zuerst: `gramm` nur davon, `ganz` vom ganzen
+ * Druck, `andere` Sorten darin. `druck` fehlt bei alten, gespeichert sind nur die letzten 100.
+ */
+export function druckeMit(daten, nummern, zeitraum, heute = new Date()) {
+  const liste = new Map(), ende = (e) => e.schluessel.split('|')[1];
+  for (const [v, s] of imZeitraum(daten, zeitraum, heute)) {
+    if (!liste.has(v.druck)) liste.set(v.druck, { schluessel: v.druck, tag: v.tag, druck: daten.drucke.find((p) => p.schluessel === v.druck), gramm: 0, ganz: 0, je: new Map() });
+    const e = liste.get(v.druck);
+    e.ganz += v.gramm;
+    if (nummern.has(s.id)) e.gramm += v.gramm; else e.je.set(s, (e.je.get(s) ?? 0) + v.gramm);
+  }
+  return [...liste.values()].filter((e) => e.gramm).sort((a, b) => b.tag.localeCompare(a.tag) || ende(b).localeCompare(ende(a)))
+    .map(({ je, ...e }) => ({ ...e, andere: staerkste(je) }));
 }

@@ -2,7 +2,7 @@
 
 Custom Integration für [Home Assistant](https://www.home-assistant.io/): zeigt nach jedem Druck, wie viel Gramm Filament aus welchem MMU-Slot verbraucht wurden, und verwaltet auf einer eigenen Seite deine Filamentrollen.
 
-> **Stand:** Version 0.4.5. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.4.6. Der Verbrauch ist an einem echten MK4S mit MMU3 (Firmware 8.0.0) mit einem einfarbigen Druck geprüft. Die Seite „Filament“ und der Abgleich mit der App sind in Home Assistant 2026.12 mit einem nachgebauten Drucker geprüft. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -127,8 +127,8 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 | **Bestand** | Alle Sorten mit Foto, Restmenge und Rollen. Suchen, filtern, sortieren (auch nach Farbe), bearbeiten, ein Kommentar je Sorte. Sorten mit mehreren Rollen klappen auf. |
 | **Slots** | Belegung der fünf MMU-Slots. Am PC eine Rolle auf den Slot ziehen, am Handy den Slot antippen. Darunter liegen die übrigen Rollen nach Lagerort. |
 | **Nachkaufen** | Leere und fast leere Sorten und alles unter dem Mindestbestand, mit Kauflink. |
-| **Drucke** | Die letzten Drucke mit abgezogener Menge. Zurücknehmen oder einer anderen Rolle zuordnen geht hier. |
-| **Statistik** | Welche Sorte oder welchen Farbton du am meisten nimmst, insgesamt, in 12 Monaten oder in 30 Tagen. |
+| **Drucke** | Die letzten Drucke mit abgezogener Menge. Zurücknehmen oder einer anderen Rolle zuordnen geht hier. Eine Farbe antippen zeigt alle Drucke damit. |
+| **Statistik** | Welche Sorte oder welchen Farbton du am meisten nimmst, insgesamt, in 12 Monaten oder in 30 Tagen. Antippen zeigt die Drucke damit. |
 
 - **Abziehen:** Nach jedem Druck sinkt die Restmenge der Rolle im Slot, der Status passt sich an. „Leer“ und „Nachschub nötig“ setzt nur du. Fehlt der Slot oder liegt dort keine Rolle, fragt der Reiter „Drucke“ nach.
 - **Daten je Rolle:** angelegt, zuerst und zuletzt benutzt. „Zuerst“ und „zuletzt“ kommen aus den Drucken und lassen sich ändern. „Zuletzt“ von Hand gilt bis zum nächsten Druck mit der Rolle, ein geleertes Feld kommt wieder aus den Drucken.
@@ -138,7 +138,7 @@ Nach der Einrichtung steht „Filament“ in der Seitenleiste, am PC und in der 
 - **Rückgängig** nimmt die letzte Änderung zurück.
 - **Lagerorte:** „Regal“ ist immer da. Weitere Orte (z. B. Keller oder Trockenbox) legst du über den Knopf „Lagerorte“ an, unten im Reiter „Bestand“ oder im Reiter „Slots“. Dort lassen sie sich auch umbenennen und entfernen; Rollen aus einem entfernten Ort liegen danach im Regal. Kommt eine Rolle aus dem Drucker, liegt sie wieder an ihrem Ort.
 - **Datenbank:** Der Knopf auf der Seite einer Sorte öffnet ihren Eintrag in der [Open Filament Database](https://openfilamentdatabase.org). Den Link trägst du beim Bearbeiten der Sorte ein, ohne Link öffnet sich die Liste der Hersteller.
-- **Statistik:** Gezählt wird, was nach Drucken abgezogen wurde. Zurückgenommene Drucke zählen nicht, gelöschte Rollen und Sorten zählen weiter mit.
+- **Statistik:** Gezählt wird, was nach Drucken abgezogen wurde. Zurückgenommene Drucke zählen nicht, gelöschte Rollen und Sorten zählen weiter mit. In der Liste der Drucke mit einer Farbe zählen bei mehrfarbigen Drucken nur deren Gramm. Namen gibt es von den letzten 100 Drucken, davor nur Datum und Gramm.
 - **Backup einspielen:** Unten im Reiter „Bestand“ lässt sich ein ZIP-Backup der Android-App „Filament-Regal“ einspielen, mit Fotos, Kommentaren und Slots. Es ersetzt den ganzen Bestand der Seite. Das dürfen nur Administratoren.
 - **App verbinden:** siehe nächster Abschnitt.
 - **Daten:** Der Bestand liegt in Home Assistant unter `.storage/filamentverbrauch.bestand`, die Fotos im Ordner `filamentverbrauch/fotos` neben der Konfiguration. Beides ist in den Backups von Home Assistant enthalten. Wird die Integration entfernt, bleiben die Daten liegen.
@@ -216,6 +216,7 @@ pytest
 
 ## Versionen
 
+- **0.4.6** (01.01.2027): In der Statistik eine Farbe oder einen Farbton antippen zeigt alle Drucke damit, mit Datum und Gramm, im gewählten Zeitraum. Dasselbe geht im Reiter „Drucke“ mit einem Tipp auf die Farbe. Von der Liste führt „Zur Sorte“ weiter. Die Android-App kann das ab Build 25.
 - **0.4.5** (29.12.2026): Rollen wiegen: Gewicht samt Spule eintragen, die leere Spule wird abgezogen. Das Leergewicht ist für viele Hersteller hinterlegt und je Sorte änderbar. „Heute getrocknet“ an jeder Rolle, mit Hinweis, wenn sie wieder in den Trockner sollte; die Zeit gilt je Material, vorgegeben sind 3 Monate für PETG. Die Android-App kann beides ab Build 24. Behoben: Ein eingespieltes Backup der App löscht Lagerorte und Statistik nicht mehr. Auf mittelbreiten Fenstern ragen die Rollen nicht mehr über den Rand.
 - **0.4.4** (29.12.2026): Reicht die Rolle im Slot nicht für den Druck, kommt kurz nach dem Start eine Meldung. Das Handy dafür wählst du unter „Neu konfigurieren“, sonst steht sie in den Benachrichtigungen von Home Assistant. Der Status „Nachkaufen“ heißt jetzt „Nachschub nötig“, der Reiter „Nachkaufen“ bleibt. Behoben: Das Feld für die Restmenge springt beim Tippen nicht mehr auf den alten Wert zurück.
 - **0.4.3** (28.12.2026): Die Android-App (ab Build 22) bekommt die Statistik und zeigt dieselben Zahlen wie die Seite, auch zu gelöschten Rollen und Sorten. Der Reiter „Regal“ heißt jetzt „Bestand“, „Regal“ ist nur noch der Lagerort.
